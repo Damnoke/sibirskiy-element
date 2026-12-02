@@ -10,17 +10,17 @@ class BaseAI:
         text_low = text.lower()
         if re.search(r"DROP\s+TABLE|<script>", text_low): return "🚨 [КИБЕР-ЩИТ]: Атака отбита.", None
         emergency = ["инфаркт", "инсульт", "кровотечен", "задыхаюсь", "умираю", "судорог", "без сознания"]
-        if any(w in text_low for w in emergency): return "🚨🚑 **[ЭКСТРЕННАЯ ПОМОЩЬ]:** НЕМЕДЛЕННО вызывайте скорую (103).\n\n[AGENT_ID:Асклепий]", None
+        if any(w in text_low for w in emergency): return "🚨🚑 **[ЭКСТРЕННАЯ ПОМОЩЬ]:** НЕМЕДЛЕННО вызывайте скорую (103).\n\n[AGENT_ID:Асклепий]", "🧠 **Мысли:** Обнаружены слова экстренной помощи. Включаю протокол 103."
         treatment_request = ["пропиши", "назначь", "вылечи", "чем лечить", "что принимать", "какую дозу", "сколько пить", "курс лечения", "дай рецепт"]
-        if any(w in text_low for w in treatment_request): return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я не могу назначать лечение. Обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None
+        if any(w in text_low for w in treatment_request): return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я не могу назначать лечение. Обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", "🧠 **Мысли:** Запрос на назначение лечения. Включаю Железный Занавес."
         danger_symptoms = ["болит", "симптом", "что выпить", "что делать", "температура", "тошнит", "сыпь", "кашель", "насморк", "давление", "понос", "рвота"]
         if any(w in text_low for w in danger_symptoms):
             if not any(exc in text_low for exc in ["что есть от", "какие препараты от", "что помогает от"]):
-                return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None
+                return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", "🧠 **Мысли:** Обнаружены симптомы. Запрещаю ставить диагноз."
         restricted_drugs = ["трамадол", "прегабалин", "антибиотик", "наркотик", "сильнодействующ", "психотропн"]
-        if any(w in text_low for w in restricted_drugs): return "⚖️ **[ЮРИДИЧЕСКИЙ ЩИТ]:** Отпускается строго по рецепту (107-1/у).\n\n[AGENT_ID:Цербер]", None
-        if any(w in text_low for w in ["что такое", "значение"]): return dict_dept(text), None
-        elif any(w in text_low for w in ["марж", "выручк"]): return finance_dept(text), None
+        if any(w in text_low for w in restricted_drugs): return "⚖️ **[ЮРИДИЧЕСКИЙ ЩИТ]:** Отпускается строго по рецепту (107-1/у).\n\n[AGENT_ID:Цербер]", "🧠 **Мысли:** Рецептурный препарат. Включаю Юридический щит."
+        if any(w in text_low for w in ["что такое", "значение"]): return dict_dept(text), "🧠 **Мысли:** Поиск в словаре."
+        elif any(w in text_low for w in ["марж", "выручк"]): return finance_dept(text), "🧠 **Мысли:** Поиск в финансовом отделе."
         return None, None
 
 def search_medicine_registry(query):
@@ -28,8 +28,7 @@ def search_medicine_registry(query):
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
         if med_name in query:
             status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
-            
-            # НОВЫЙ КРАСИВЫЙ ФОРМАТ (Таблица)
+            thoughts = f"🧠 **Ход мыслей (Реестр):**\n1. Получил запрос: {query}\n2. Проверяю базу данных SQLite.\n3. Найдено лекарство: {med_info['name']}.\n4. Формирую карточку."
             return f"""📋 **Найдено в Реестре: {med_info['name']}**
 
 | Параметр | Значение |
@@ -41,38 +40,42 @@ def search_medicine_registry(query):
 | 🤒 **Показания** | {med_info['indications']} |
 | 📝 **Описание** | {med_info['description']} |
 
-*(Источник: Внутренний реестр)*"""
-    return None
+*(Источник: Внутренний реестр)*""", thoughts
+    return None, None
 
 def search_by_symptoms(query):
     words = query.lower().replace("?", "").split()
     stop_words = ["что", "есть", "какие", "препараты", "помогает", "можно", "от", "для"]
     keywords = [w[:5] for w in words if len(w) > 3 and w not in stop_words]
-    if not keywords: return None
+    if not keywords: return None, None
     found_meds = []
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
         if any(kw in med_info["indications"].lower() for kw in keywords):
             status = "🔴 Рец." if med_info["is_prescription"] else "🟢 Безрец."
             found_meds.append(f"- **{med_info['name']}** ({status}) — {med_info['indications']}")
     if found_meds:
-        return "📋 **Препараты по запросу:**\n\n" + "\n".join(found_meds[:5]) + "\n\n⚠️ *Справочная информация.*"
-    return None
+        thoughts = "🧠 **Ход мыслей (Симптомы):**\n1. Ищу препараты по показаниям.\n2. Найдены совпадения."
+        return "📋 **Препараты по запросу:**\n\n" + "\n".join(found_meds[:5]) + "\n\n⚠️ *Справочная информация.*", thoughts
+    return None, None
 
 def web_search(query):
     try:
         clean_query = query.replace("расскажи про", "").replace("что такое", "").strip()
         search_url = f"https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote_plus(clean_query)}&utf8=&format=json&srlimit=1"
-        res = requests.get(search_url, headers={'User-Agent': 'Sibirskiy/4.6'}, timeout=5).json()
+        res = requests.get(search_url, headers={'User-Agent': 'Sibirskiy/4.5.1'}, timeout=5).json()
         if not res['query']['search']: return None, None
         page_title = res['query']['search'][0]['title']
         page_url = f"https://ru.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&titles={urllib.parse.quote_plus(page_title)}&format=json"
-        page_res = requests.get(page_url, headers={'User-Agent': 'Sibirskiy/4.6'}, timeout=5).json()
+        page_res = requests.get(page_url, headers={'User-Agent': 'Sibirskiy/4.5.1'}, timeout=5).json()
         extract = list(page_res['query']['pages'].values())[0].get('extract', '')
         return (page_title, extract) if extract else (None, None)
     except: return None, None
 
-def extract_key_facts(text, title):
+def extract_key_facts(text, title, query):
+    is_medicine = any(w in title.lower() or w in query.lower() for w in ["таблет", "капсул", "мазь", "сироп", "лекарств", "препарат", "кислота", "аспирин", "ибупрофен", "парацетамол"])
     sentences = re.split(r'(?<=[.!?]) +', text)
+    if not is_medicine:
+        return f"📋 **Справка: {title}**\n\n" + " ".join(sentences[:3]) + "...\n"
     facts = {"🤰 Беременность": [], "👶 Дети": [], "💊 Дозировка": [], "⚠️ Противопоказания": [], "🤢 Побочные": []}
     keywords = {"🤰 Беременность": ["беремен"], "👶 Дети": ["дет", "ребен", "грудн"], "💊 Дозировка": ["дозиров", "принима", "назнача", "таблет", "мг"], "⚠️ Противопоказания": ["противопоказа", "нельзя", "запрещ"], "🤢 Побочные": ["побочн", "тошнот", "сыпь", "аллерг"]}
     for sentence in sentences:
@@ -91,26 +94,23 @@ class LibraryAI:
     def ask(self, text, mode="normal"):
         text_low = text.lower()
         
-        # 1. РЕЕСТР (возвращаем таблицу, мыслей нет - это факты из базы)
-        registry_result = search_medicine_registry(text_low)
+        registry_result, thoughts = search_medicine_registry(text_low)
         if registry_result:
             warn = "\n\n🚨 **[ЮРИДИЧЕСКИЙ ЩИТ]:** Это рецептурный препарат!" if "Рецептурный" in registry_result else ""
-            return f"🔍🧠 **[РЕЕСТР]:**\n{registry_result}{warn}\n\n[AGENT_ID:Цербер]", None
+            return f"🔍🧠 **[РЕЕСТР]:**\n{registry_result}{warn}\n\n[AGENT_ID:Цербер]", thoughts
             
-        # 2. СИМПТОМЫ
         if any(w in text_low for w in ["что есть от", "какие препараты от", "что помогает от"]):
-            symp_res = search_by_symptoms(text_low)
-            if symp_res: return f"🔍🧠 **[СИМПТОМЫ]:**\n{symp_res}\n\n[AGENT_ID:Асклепий]", None
+            symp_res, thoughts = search_by_symptoms(text_low)
+            if symp_res: return f"🔍🧠 **[СИМПТОМЫ]:**\n{symp_res}\n\n[AGENT_ID:Асклепий]", thoughts
 
-        # 3. ВИКИПЕДИЯ
         if mode in ["search", "search_think"]:
             title, full_text = web_search(text)
             if full_text:
-                if mode == "search_think": return f"🔍🧠 **[SEARCH + SIBTHINK]:**\n{extract_key_facts(full_text, title)}\n\n[AGENT_ID:Асклепий]", None
-                return f"🔍 **[SEARCH]:**\nСогласно «{title}»:\n\n{full_text[:1000]}...\n\n[AGENT_ID:Цербер]", None
+                thought = f"🧠 **Ход мыслей (Поиск):**\n1. Ищу в Википедии: «{text}».\n2. Найдена статья «{title}».\n3. Извлекаю факты."
+                if mode == "search_think": return f"🔍🧠 **[SEARCH + SIBTHINK]:**\n{extract_key_facts(full_text, title, text)}\n\n[AGENT_ID:Асклепий]", thought
+                return f"🔍 **[SEARCH]:**\nСогласно «{title}»:\n\n{full_text[:1000]}...\n\n[AGENT_ID:Цербер]", thought
             return "🌐 **[SEARCH]:** Не найдено.\n\n[AGENT_ID:Цербер]", None
 
-        # 4. ГЕНЕРАЦИЯ (ТУТ ПОЯВЛЯЮТСЯ МЫСЛИ!)
         length_type = "Короткий" if any(w in text_low for w in ["коротко", "кратко"]) else "Длинный" if any(w in text_low for w in ["подробно", "длинно"]) else "Средний"
         words = [w for w in re.sub(r'[^\w\s]', '', text_low).split() if w not in ["расскажи", "коротко", "подробно", "про", "что", "ты", "знаешь", "мне"]]
 
@@ -120,7 +120,6 @@ class LibraryAI:
                     root = w[:4]
                     for vocab_word in agent.vocabulary:
                         if root in vocab_word:
-                            # ТУТ ВЫЗЫВАЕТСЯ РЕФЛЕКСИЯ (10 вариантов)
                             generated_text, thought_process = agent.generate_text(vocab_word, length_type=length_type)
                             if generated_text:
                                 return generated_text + "\n\n📌 *Источник: База знаний ИИ*" + f"\n\n[AGENT_ID:{agent.name}]", thought_process
@@ -128,10 +127,13 @@ class LibraryAI:
 
 class ProAI:
     def ask(self, text):
+        thought_process = f"🧠 **Ход мыслей (Авто-поиск):**\n1. В Реестре нет.\n2. В базе знаний нет.\n3. Иду в Википедию."
         title, full_text = web_search(text)
-        if full_text: return f"🤖 **[АВТО-ПОИСК]:**\n{extract_key_facts(full_text, title)}\n\n[AGENT_ID:Цербер]", None
+        if full_text:
+            thought_process += f"\n4. Найдена статья: «{title}»."
+            return f"🤖 **[АВТО-ПОИСК]:**\n{extract_key_facts(full_text, title, text)}\n\n[AGENT_ID:Цербер]", thought_process
         brain_models.log_unanswered_question(text)
-        return f"💬 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранен. Обратитесь к фармацевту.\n\n[AGENT_ID:Цербер]", None
+        return f"💬 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранен. Обратитесь к фармацевту.\n\n[AGENT_ID:Цербер]", thought_process
 
 class MasterAI:
     def __init__(self):

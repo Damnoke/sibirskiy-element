@@ -24,7 +24,7 @@ class Agent:
     def challenge_and_grow(self, response_text):
         response_hash = hashlib.md5(response_text.lower().encode()).hexdigest()
         if response_hash in self.hidden_memory:
-            return False, "Ответ уже был в памяти. Развития нет."
+            return False, "Ответ уже был в памяти."
         self.hidden_memory.add(response_hash)
         self.knowledge += 1
         self.accuracy = min(100.0, 50.0 + (self.knowledge * 0.25))
@@ -56,13 +56,11 @@ class Agent:
             knowledge_gain = max(1, new_words_count // 10)
             self.knowledge += knowledge_gain
             self.accuracy = min(100.0, 50.0 + (self.knowledge * 0.25))
-            
             if self.get_level() == "Большой (Large) 🦅":
                 self.teach_others()
-
             save_agents()
-            return f"📖 {self.name} ({self.get_level()}) изучил текст! Новых слов: {new_words_count}."
-        return f"⏸️ {self.name} уже знает все слова из этого текста."
+            return f"📖 {self.name} изучил текст! Новых слов: {new_words_count}."
+        return f"⏸️ {self.name} уже знает все слова."
 
     def teach_others(self):
         global ALL_AGENTS
@@ -97,30 +95,43 @@ class Agent:
         return " ".join(result).replace(" .", ".").replace(" ,", ",")
 
     def generate_text(self, start_word, length_type="Средний"):
+        """РЕФЛЕКСИЯ: 10 вариантов + Ход мыслей"""
         if start_word not in self.vocabulary:
-            return f"Я не нашел слово '{start_word}' в своих знаниях."
+            return None, f"Слово '{start_word}' не найдено в базе."
             
         if length_type == "Короткий": max_len = 15
         elif length_type == "Длинный": max_len = 80
         else: max_len = 40
         
-        drafts = [self._generate_single_draft(start_word, max_len) for _ in range(3)]
+        drafts = []
+        for _ in range(10):
+            draft = self._generate_single_draft(start_word, max_len)
+            drafts.append(draft)
+        
         best_draft = ""
         best_score = -1
+        thought_process = "🧠 **Ход моих мыслей (Chain of Thought):**\n"
         
-        for draft in drafts:
+        for idx, draft in enumerate(drafts, 1):
             words = draft.split()
             length_score = len(words)
             repeat_penalty = sum(2 for i in range(len(words)-1) if words[i].lower() == words[i+1].lower())
             score = length_score - repeat_penalty
+            
+            thought_process += f"- *Вариант {idx}*: Длина {length_score}, штраф за повторы -{repeat_penalty}. Итоговый балл: {score}\n"
+            
             if score > best_score:
                 best_score = score
                 best_draft = draft
+        
+        thought_process += f"\n✅ **Выбран вариант с лучшим балансом длины и отсутствия повторов.**\n"
 
         if not best_draft.endswith("."): best_draft += "."
         best_draft = re.sub(r'\.\s*([а-яё])', lambda m: '. ' + m.group(1).upper(), best_draft)
         
-        return f"📝 [{self.name} ({self.get_level()})]:\n{best_draft}"
+        self.challenge_and_grow(best_draft)
+        
+        return f"📝 [{self.name} ({self.get_level()})]:\n{best_draft}", thought_process
 
     def to_dict(self):
         return {"name": self.name, "category": self.category, "accuracy": self.accuracy, "knowledge": self.knowledge, "vocabulary": list(self.vocabulary), "chain": self.chain}
@@ -130,45 +141,44 @@ DB_FILE = "agents_database.db"
 def init_db():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS agents
-                 (name TEXT PRIMARY KEY, category TEXT, accuracy REAL, knowledge INTEGER, vocabulary TEXT, chain TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS medicines
-                 (name TEXT PRIMARY KEY, is_prescription INTEGER, forms TEXT, analogs TEXT, dosage TEXT, description TEXT, indications TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS agents (name TEXT PRIMARY KEY, category TEXT, accuracy REAL, knowledge INTEGER, vocabulary TEXT, chain TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS medicines (name TEXT PRIMARY KEY, is_prescription INTEGER, forms TEXT, analogs TEXT, dosage TEXT, description TEXT, indications TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS error_logs (id INTEGER PRIMARY KEY, query TEXT, response TEXT, timestamp TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS unanswered_questions (id INTEGER PRIMARY KEY, question TEXT, timestamp TEXT, status TEXT)''')
     conn.commit()
+    conn.close()
+
+def log_error_to_db(query, response):
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("INSERT INTO error_logs (query, response, timestamp) VALUES (?, ?, ?)", (query, response, time.strftime("%Y-%m-%d %H:%M:%S")))
+    conn.commit()
+    conn.close()
+
+def log_unanswered_question(question):
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT id FROM unanswered_questions WHERE question = ?", (question,))
+    if not c.fetchone():
+        c.execute("INSERT INTO unanswered_questions (question, timestamp, status) VALUES (?, ?, ?)", (question, time.strftime("%Y-%m-%d %H:%M:%S"), "Ожидает"))
+        conn.commit()
     conn.close()
 
 def load_medicines_from_csv():
     init_db()
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    
-    # ПРИНУДИТЕЛЬНАЯ ЗАГРУЗКА: Всегда читаем CSV и обновляем базу
     if os.path.exists("medicines.csv"):
         try:
             with open("medicines.csv", "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    c.execute('''INSERT OR REPLACE INTO medicines (name, is_prescription, forms, analogs, dosage, description, indications) 
-                                 VALUES (?, ?, ?, ?, ?, ?, ?)''', 
+                    c.execute('''INSERT OR REPLACE INTO medicines (name, is_prescription, forms, analogs, dosage, description, indications) VALUES (?, ?, ?, ?, ?, ?, ?)''', 
                               (row["name"], int(row["is_prescription"]), row["forms"], row["analogs"], row["dosage"], row["description"], row.get("indications", "")))
             conn.commit()
-            print("CSV успешно синхронизирован с базой!")
-        except Exception as e:
-            print(f"Ошибка чтения CSV: {e}")
-    else:
-        # Если файла нет, грузим базовые тестовые данные
-        c.execute("SELECT COUNT(*) FROM medicines")
-        if c.fetchone()[0] == 0:
-            test_meds = [
-                ("Ибупрофен", 0, "Таблетки, мазь, сироп", "Нурофен, Миг 400", "200-400 мг 3 раза в день", "НПВС, жаропонижающее", "Головная боль, температура, ОРВИ, зубная боль"),
-                ("Парацетамол", 0, "Таблетки, свечи, сироп", "Панадол, Эффералган", "500-1000 мг до 4 раз в день", "Жаропонижающее", "Простуда, температура, ОРВИ"),
-                ("Ксилометазолин", 0, "Спрей, капли", "Снуп, Тизин, Галазолин", "По 1 впрыску в каждый носовой ход", "Сосудосуживающее", "Насморк, заложенность носа"),
-                ("Амоксициллин", 1, "Таблетки, порошок", "Амосин, Флемоксин Солютаб", "500 мг 3 раза в день", "Антибиотик (строго по рецепту!)", "Бактериальные инфекции, ангина"),
-                ("Трамадол", 1, "Таблетки, раствор", "Трамал", "50-100 мг по назначению врача", "Опиоидный анальгетик (рецептурный)", "Сильная боль, травмы"),
-            ]
-            c.executemany("INSERT INTO medicines VALUES (?, ?, ?, ?, ?, ?, ?)", test_meds)
-            conn.commit()
-            
+        except: pass
     conn.close()
 
 def load_medicines():
@@ -178,19 +188,7 @@ def load_medicines():
     c.execute("SELECT name, is_prescription, forms, analogs, dosage, description, indications FROM medicines")
     rows = c.fetchall()
     conn.close()
-    
-    meds_dict = {}
-    for row in rows:
-        meds_dict[row[0].lower()] = {
-            "name": row[0],
-            "is_prescription": bool(row[1]),
-            "forms": row[2],
-            "analogs": row[3],
-            "dosage": row[4],
-            "description": row[5],
-            "indications": row[6]
-        }
-    return meds_dict
+    return {row[0].lower(): {"name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], "dosage": row[4], "description": row[5], "indications": row[6]} for row in rows}
 
 MEDICINES_REGISTRY = load_medicines()
 
@@ -201,18 +199,15 @@ def load_agents():
     c.execute("SELECT name, category, accuracy, knowledge, vocabulary, chain FROM agents")
     rows = c.fetchall()
     conn.close()
-    
     if not rows:
         agents = [Agent("Асклепий", "Медицина"), Agent("Гиппократ", "Медицина"), Agent("Морган", "Финансы"), Agent("Даль", "Словарь"), Agent("Цербер", "Безопасность")]
         save_agents(agents)
         return agents
-        
     agents = []
     for row in rows:
-        name, category, accuracy, knowledge, vocab_str, chain_str = row
-        agent = Agent(name, category, accuracy, knowledge)
-        if vocab_str: agent.vocabulary = set(json.loads(vocab_str))
-        if chain_str: agent.chain = json.loads(chain_str)
+        agent = Agent(row[0], row[1], row[2], row[3])
+        if row[4]: agent.vocabulary = set(json.loads(row[4]))
+        if row[5]: agent.chain = json.loads(row[5])
         agents.append(agent)
     return agents
 
@@ -230,23 +225,3 @@ def save_agents(agents_list=None):
     conn.close()
 
 ALL_AGENTS = load_agents()
-MED_ASKL = next((a for a in ALL_AGENTS if a.name == "Асклепий"), ALL_AGENTS[0])
-MED_HIPPO = next((a for a in ALL_AGENTS if a.name == "Гиппократ"), ALL_AGENTS[1])
-FIN_MORGAN = next((a for a in ALL_AGENTS if a.name == "Морган"), ALL_AGENTS[2])
-DICT_DAL = next((a for a in ALL_AGENTS if a.name == "Даль"), ALL_AGENTS[3])
-SEC_CERBER = next((a for a in ALL_AGENTS if a.name == "Цербер"), ALL_AGENTS[4])
-
-def hold_desire_council():
-    desires = [{"agent": a, "score": 100.0 - a.accuracy} for a in ALL_AGENTS]
-    desires.sort(key=lambda x: x["score"], reverse=True)
-    top_agent = desires[0]["agent"]
-    return f"🗣️ **{top_agent.name}** [{top_agent.category}] ({top_agent.get_level()}) просит слова:\n*\"Я застрял на {top_agent.accuracy:.1f}%. Мне нужен новый материал!\"*"
-
-def hire_new_agent(name, category):
-    global ALL_AGENTS
-    for agent in ALL_AGENTS:
-        if agent.name == name: return False, f"Агент {name} уже есть."
-    new_agent = Agent(name=name, category=category, accuracy=50.0, knowledge=0)
-    ALL_AGENTS.append(new_agent)
-    save_agents()
-    return True, f"🎉 Агент {name} нанят в отдел {category}!"

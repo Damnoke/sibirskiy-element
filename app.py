@@ -15,7 +15,7 @@ if "messages" not in st.session_state: st.session_state.messages = []
 
 with st.sidebar:
     st.title("🏢 Сибирский Элемент")
-    st.caption("v4.6 Рефлексия")
+    st.caption("v4.6 Рефлексия + Таблицы")
     
     with st.expander("⚙️ Обучение (Архитектор)"):
         agent_names = [a.name for a in brain_models.ALL_AGENTS]
@@ -27,11 +27,8 @@ with st.sidebar:
                 st.success(agent.read_book(text_input))
                 st.rerun()
 
-    with st.expander("🚨 Жалобы"): st.info("Здесь будут жалобы")
-    with st.expander("🧠 Блок обучения"): st.success("ИИ знает всё!")
-
 st.title("💊 Аптечный помощник (v4.6)")
-st.markdown("Спросите про препарат (например, 'Ибупрофен'). ИИ покажет свой ход мыслей.")
+st.markdown("Спросите про препарат из Реестра (таблица) или задайте вопрос для генерации текста (появится ход мыслей).")
 
 for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"], avatar=msg.get("avatar")):
@@ -41,7 +38,7 @@ for i, msg in enumerate(st.session_state.messages):
             parts = content.split("\n\n[AGENT_ID:")
             text_part = parts[0]
             
-            # ЕСЛИ ЕСТЬ МЫСЛИ - ПОКАЗЫВАЕМ ИХ В ВЫПАДАЮЩЕМ ОКНЕ
+            # ЕСЛИ ЕСТЬ МЫСЛИ - ПОКАЗЫВАЕМ ИХ
             if "thoughts" in msg and msg["thoughts"]:
                 with st.expander("🧠 Показать ход мыслей (Chain of Thought)"):
                     st.markdown(msg["thoughts"])
@@ -67,7 +64,7 @@ if prompt := st.chat_input("Введите запрос..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     
     with st.chat_message("assistant", avatar="🤖"):
-        with st.spinner("Думаю (10 вариантов)..."):
+        with st.spinner("Думаю..."):
             response, thoughts = st.session_state.ai_brain.ask(prompt, mode=current_mode)
             display_response = response.split("\n\n[AGENT_ID:")[0] if "[AGENT_ID:" in response else response
             

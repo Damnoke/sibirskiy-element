@@ -17,7 +17,6 @@ with st.sidebar:
     st.title("🏢 Сибирский Элемент")
     st.caption("v4.5.1 Рефлексия + Таблицы")
     
-    # 1. БЛОК ОБУЧЕНИЯ (Архитектор)
     with st.expander("⚙️ Обучение (Архитектор)", expanded=False):
         agent_names = [a.name for a in brain_models.ALL_AGENTS]
         selected_agent = st.selectbox("Отдел:", agent_names)
@@ -43,7 +42,6 @@ with st.sidebar:
                     st.success(agent.read_book(file_text))
                     st.rerun()
 
-    # 2. БЛОК ЖАЛОБ
     with st.expander("🚨 Жалобы (Красные флажки)", expanded=False):
         conn = sqlite3.connect("agents_database.db")
         c = conn.cursor()
@@ -52,15 +50,11 @@ with st.sidebar:
             c.execute("SELECT query FROM error_logs ORDER BY id DESC LIMIT 5")
             errors = c.fetchall()
             if errors:
-                for err in errors:
-                    st.warning(f"Вопрос: {err[0]}")
-            else:
-                st.info("Жалоб пока нет.")
-        else:
-            st.info("Жалоб пока нет.")
+                for err in errors: st.warning(f"Вопрос: {err[0]}")
+            else: st.info("Жалоб пока нет.")
+        else: st.info("Жалоб пока нет.")
         conn.close()
 
-    # 3. БЛОК НЕИЗВЕСТНЫХ ВОПРОСОВ
     with st.expander("🧠 Блок обучения (Неизвестные)", expanded=False):
         conn = sqlite3.connect("agents_database.db")
         c = conn.cursor()
@@ -69,16 +63,13 @@ with st.sidebar:
             c.execute("SELECT question FROM unanswered_questions ORDER BY id DESC LIMIT 5")
             unknowns = c.fetchall()
             if unknowns:
-                for unk in unknowns:
-                    st.info(f"Вопрос: {unk[0]}")
-            else:
-                st.success("Я знаю ответы на все вопросы!")
-        else:
-            st.success("Я знаю ответы на все вопросы!")
+                for unk in unknowns: st.info(f"Вопрос: {unk[0]}")
+            else: st.success("Я знаю ответы на все вопросы!")
+        else: st.success("Я знаю ответы на все вопросы!")
         conn.close()
 
 st.title("💊 Аптечный помощник (v4.5.1)")
-st.markdown("Спросите про препарат из Реестра (таблица) или задайте вопрос для генерации текста (появится ход мыслей).")
+st.markdown("Спросите про препарат или задайте вопрос.")
 
 for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"], avatar=msg.get("avatar")):
@@ -88,7 +79,7 @@ for i, msg in enumerate(st.session_state.messages):
             parts = content.split("\n\n[AGENT_ID:")
             text_part = parts[0]
             
-            # ЕСЛИ ЕСТЬ МЫСЛИ - ПОКАЗЫВАЕМ ИХ
+            # ВЫВОДИМ МЫСЛИ ЕСЛИ ОНИ ЕСТЬ
             if "thoughts" in msg and msg["thoughts"]:
                 with st.expander("🧠 Показать ход мыслей (Chain of Thought)"):
                     st.markdown(msg["thoughts"])
@@ -121,7 +112,6 @@ if prompt := st.chat_input("Введите запрос..."):
             response, thoughts = st.session_state.ai_brain.ask(prompt, mode=current_mode)
             display_response = response.split("\n\n[AGENT_ID:")[0] if "[AGENT_ID:" in response else response
             
-            # Показываем мысли, если они есть
             if thoughts:
                 with st.expander("🧠 Показать ход мыслей (Chain of Thought)"):
                     st.markdown(thoughts)

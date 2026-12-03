@@ -5,6 +5,7 @@ import random
 import re
 import sqlite3
 import csv 
+import time  # <-- ДОБАВЬ ВОТ ЭТУ СТРОЧКУ
 
 class Agent:
     def __init__(self, name, category="Общее", accuracy=50.0, knowledge=0):

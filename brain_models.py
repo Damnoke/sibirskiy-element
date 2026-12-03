@@ -4,8 +4,8 @@ import hashlib
 import random
 import re
 import sqlite3
-import csv 
-import time  # <-- ДОБАВЬ ВОТ ЭТУ СТРОЧКУ
+import csv
+import time  # <-- Вот она, наша спасительная строчка
 
 class Agent:
     def __init__(self, name, category="Общее", accuracy=50.0, knowledge=0):
@@ -96,43 +96,32 @@ class Agent:
         return " ".join(result).replace(" .", ".").replace(" ,", ",")
 
     def generate_text(self, start_word, length_type="Средний"):
-        """РЕФЛЕКСИЯ: 10 вариантов + Ход мыслей"""
         if start_word not in self.vocabulary:
-            return None, f"Слово '{start_word}' не найдено в базе."
+            return None, f"Слово '{start_word}' не найдено."
             
         if length_type == "Короткий": max_len = 15
         elif length_type == "Длинный": max_len = 80
         else: max_len = 40
         
-        drafts = []
-        for _ in range(10):
-            draft = self._generate_single_draft(start_word, max_len)
-            drafts.append(draft)
-        
+        drafts = [self._generate_single_draft(start_word, max_len) for _ in range(5)]
         best_draft = ""
         best_score = -1
-        thought_process = "🧠 **Ход моих мыслей (Chain of Thought):**\n"
+        thought_process = "🧠 **Ход мыслей (Рефлексия):**\n"
         
         for idx, draft in enumerate(drafts, 1):
             words = draft.split()
-            length_score = len(words)
             repeat_penalty = sum(2 for i in range(len(words)-1) if words[i].lower() == words[i+1].lower())
-            score = length_score - repeat_penalty
-            
-            thought_process += f"- *Вариант {idx}*: Длина {length_score}, штраф за повторы -{repeat_penalty}. Итоговый балл: {score}\n"
-            
+            score = len(words) - repeat_penalty
+            thought_process += f"- Вариант {idx}: Балл {score}\n"
             if score > best_score:
                 best_score = score
                 best_draft = draft
         
-        thought_process += f"\n✅ **Выбран вариант с лучшим балансом длины и отсутствия повторов.**\n"
-
+        thought_process += "✅ Выбран лучший вариант."
         if not best_draft.endswith("."): best_draft += "."
         best_draft = re.sub(r'\.\s*([а-яё])', lambda m: '. ' + m.group(1).upper(), best_draft)
         
-        self.challenge_and_grow(best_draft)
-        
-        return f"📝 [{self.name} ({self.get_level()})]:\n{best_draft}", thought_process
+        return f"📝 [{self.name}]:\n{best_draft}", thought_process
 
     def to_dict(self):
         return {"name": self.name, "category": self.category, "accuracy": self.accuracy, "knowledge": self.knowledge, "vocabulary": list(self.vocabulary), "chain": self.chain}
@@ -176,10 +165,14 @@ def load_medicines_from_csv():
             with open("medicines.csv", "r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
                 for row in reader:
-                    c.execute('''INSERT OR REPLACE INTO medicines (name, is_prescription, forms, analogs, dosage, description, indications) VALUES (?, ?, ?, ?, ?, ?, ?)''', 
-                              (row["name"], int(row["is_prescription"]), row["forms"], row["analogs"], row["dosage"], row["description"], row.get("indications", "")))
+                    try:
+                        c.execute('''INSERT OR REPLACE INTO medicines VALUES (?, ?, ?, ?, ?, ?, ?)''', 
+                                  (row["name"], int(row["is_prescription"]), row["forms"], row["analogs"], row["dosage"], row["description"], row.get("indications", "")))
+                    except Exception as e:
+                        print(f"Пропущена битая строка в CSV: {e}")
             conn.commit()
-        except: pass
+        except Exception as e: 
+            print(f"Ошибка чтения CSV: {e}")
     conn.close()
 
 def load_medicines():
@@ -191,6 +184,7 @@ def load_medicines():
     conn.close()
     return {row[0].lower(): {"name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], "dosage": row[4], "description": row[5], "indications": row[6]} for row in rows}
 
+# ВОТ ОНА, НАША БАЗА!
 MEDICINES_REGISTRY = load_medicines()
 
 def load_agents():
@@ -221,7 +215,7 @@ def save_agents(agents_list=None):
     for a in agents_list:
         vocab_str = json.dumps(list(a.vocabulary), ensure_ascii=False)
         chain_str = json.dumps(a.chain, ensure_ascii=False)
-        c.execute('''INSERT OR REPLACE INTO agents (name, category, accuracy, knowledge, vocabulary, chain) VALUES (?, ?, ?, ?, ?, ?)''', (a.name, a.category, a.accuracy, a.knowledge, vocab_str, chain_str))
+        c.execute('''INSERT OR REPLACE INTO agents VALUES (?, ?, ?, ?, ?, ?)''', (a.name, a.category, a.accuracy, a.knowledge, vocab_str, chain_str))
     conn.commit()
     conn.close()
 

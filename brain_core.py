@@ -1,9 +1,11 @@
+import json
+import os
+import hashlib
+import random
 import re
+import sqlite3
+import csv 
 import time
-import requests
-import urllib.parse
-import brain_models 
-from brain_departments import medical_dept, finance_dept, dict_dept
 
 class BaseAI:
     def ask(self, text):

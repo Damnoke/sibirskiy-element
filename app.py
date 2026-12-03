@@ -5,17 +5,17 @@ import sqlite3
 import time
 from brain_core import MasterAI
 
-st.set_page_config(page_title="Сибирский Элемент v4.5.1", page_icon="💊", layout="wide")
+st.set_page_config(page_title="Сибирский Элемент v4.5.2", page_icon="💊", layout="wide")
 
-if "ai_brain" not in st.session_state or st.session_state.get("version") != "4.5.1":
+if "ai_brain" not in st.session_state or st.session_state.get("version") != "4.5.2":
     st.session_state.ai_brain = MasterAI()
-    st.session_state.version = "4.5.1"
+    st.session_state.version = "4.5.2"
 
 if "messages" not in st.session_state: st.session_state.messages = []
 
 with st.sidebar:
     st.title("🏢 Сибирский Элемент")
-    st.caption("v4.5.1 Рефлексия + Таблицы")
+    st.caption("v4.5.2 Рефлексия + Таблицы")
     
     with st.expander("⚙️ Обучение (Архитектор)", expanded=False):
         agent_names = [a.name for a in brain_models.ALL_AGENTS]
@@ -68,7 +68,7 @@ with st.sidebar:
         else: st.success("Я знаю ответы на все вопросы!")
         conn.close()
 
-st.title("💊 Аптечный помощник (v4.5.1)")
+st.title("💊 Аптечный помощник (v4.5.2)")
 st.markdown("Спросите про препарат или задайте вопрос.")
 
 for i, msg in enumerate(st.session_state.messages):

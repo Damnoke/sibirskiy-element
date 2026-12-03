@@ -5,7 +5,7 @@ import random
 import re
 import sqlite3
 import csv
-import time  # <-- Вот она, наша спасительная строчка
+import time
 
 class Agent:
     def __init__(self, name, category="Общее", accuracy=50.0, knowledge=0):
@@ -166,8 +166,18 @@ def load_medicines_from_csv():
                 reader = csv.DictReader(f)
                 for row in reader:
                     try:
+                        # Используем .get() для безопасности
+                        name = row.get("name", "").strip()
+                        if not name: continue
+                        is_pres = int(row.get("is_prescription", 0))
+                        forms = row.get("forms", "")
+                        analogs = row.get("analogs", "")
+                        dosage = row.get("dosage", "")
+                        desc = row.get("description", "")
+                        indic = row.get("indications", "")
+                        
                         c.execute('''INSERT OR REPLACE INTO medicines VALUES (?, ?, ?, ?, ?, ?, ?)''', 
-                                  (row["name"], int(row["is_prescription"]), row["forms"], row["analogs"], row["dosage"], row["description"], row.get("indications", "")))
+                                  (name, is_pres, forms, analogs, dosage, desc, indic))
                     except Exception as e:
                         print(f"Пропущена битая строка в CSV: {e}")
             conn.commit()
@@ -176,15 +186,18 @@ def load_medicines_from_csv():
     conn.close()
 
 def load_medicines():
-    load_medicines_from_csv()
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    c.execute("SELECT name, is_prescription, forms, analogs, dosage, description, indications FROM medicines")
-    rows = c.fetchall()
-    conn.close()
-    return {row[0].lower(): {"name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], "dosage": row[4], "description": row[5], "indications": row[6]} for row in rows}
+    try:
+        load_medicines_from_csv()
+        conn = sqlite3.connect(DB_FILE)
+        c = conn.cursor()
+        c.execute("SELECT name, is_prescription, forms, analogs, dosage, description, indications FROM medicines")
+        rows = c.fetchall()
+        conn.close()
+        return {row[0].lower(): {"name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], "dosage": row[4], "description": row[5], "indications": row[6]} for row in rows}
+    except Exception as e:
+        print(f"Ошибка базы: {e}")
+        return {} # Если упало, возвращаем пустой словарь, чтобы сайт не ломался
 
-# ВОТ ОНА, НАША БАЗА!
 MEDICINES_REGISTRY = load_medicines()
 
 def load_agents():

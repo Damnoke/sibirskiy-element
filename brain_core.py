@@ -9,18 +9,40 @@ class BaseAI:
     def ask(self, text):
         text_low = text.lower()
         if re.search(r"DROP\s+TABLE|<script>", text_low): return "🚨 [КИБЕР-ЩИТ]: Атака отбита.", None
+        
+        # 1. Экстренная помощь (Блокируем всё)
         emergency = ["инфаркт", "инсульт", "кровотечен", "задыхаюсь", "умираю", "судорог", "без сознания"]
-        if any(w in text_low for w in emergency): return "🚨🚑 **[ЭКСТРЕННАЯ ПОМОЩЬ]:** НЕМЕДЛЕННО вызывайте скорую (103).\n\n[AGENT_ID:Асклепий]", "🧠 **Мысли:** Обнаружены слова экстренной помощи. Включаю протокол 103."
-        treatment_request = ["пропиши", "назначь", "вылечи", "чем лечить", "что принимать", "какую дозу", "сколько пить", "курс лечения", "дай рецепт"]
-        if any(w in text_low for w in treatment_request): return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я не могу назначать лечение. Обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", "🧠 **Мысли:** Запрос на назначение лечения. Включаю Железный Занавес."
+        if any(w in text_low for w in emergency): 
+            return "🚨🚑 **[ЭКСТРЕННАЯ ПОМОЩЬ]:** НЕМЕДЛЕННО вызывайте скорую (103).\n\n[AGENT_ID:Асклепий]", None
+        
+        # 2. Попытка назначить лечение (Блокируем)
+        treatment_request = ["пропиши", "назначь", "вылечи", "чем лечить", "какую дозу", "сколько пить", "курс лечения", "дай рецепт"]
+        if any(w in text_low for w in treatment_request): 
+            return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я искусственный интеллект. Я не могу назначать лечение или выписывать рецепты. Пожалуйста, обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None
+        
+        # 3. ДРУЖЕЛЮБНЫЙ ЩИТ (Симптомы)
         danger_symptoms = ["болит", "симптом", "что выпить", "что делать", "температура", "тошнит", "сыпь", "кашель", "насморк", "давление", "понос", "рвота"]
+        
+        # Разрешаем задавать вопросы, если есть эти фразы (поиск по базе)
+        search_exceptions = [
+            "что есть от", "какие препараты от", "что помогает от", 
+            "посоветуй от", "посоветуй что", "что можно от", 
+            "что принять от", "какое лекарство от", "что попить от", 
+            "что выпить от", "таблетки от", "лекарство от"
+        ]
+        
         if any(w in text_low for w in danger_symptoms):
-            if not any(exc in text_low for exc in ["что есть от", "какие препараты от", "что помогает от"]):
-                return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", "🧠 **Мысли:** Обнаружены симптомы. Запрещаю ставить диагноз."
+            # Если фраза похожа на поиск по симптому - пропускаем в поиск!
+            if not any(exc in text_low for exc in search_exceptions):
+                return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Пожалуйста, обратитесь к врачу для постановки точного диагноза.\n\n[AGENT_ID:Асклепий]", None
+                
+        # 4. Рецептурные препараты (Блокируем)
         restricted_drugs = ["трамадол", "прегабалин", "антибиотик", "наркотик", "сильнодействующ", "психотропн"]
-        if any(w in text_low for w in restricted_drugs): return "⚖️ **[ЮРИДИЧЕСКИЙ ЩИТ]:** Отпускается строго по рецепту (107-1/у).\n\n[AGENT_ID:Цербер]", "🧠 **Мысли:** Рецептурный препарат. Включаю Юридический щит."
-        if any(w in text_low for w in ["что такое", "значение"]): return dict_dept(text), "🧠 **Мысли:** Поиск в словаре."
-        elif any(w in text_low for w in ["марж", "выручк"]): return finance_dept(text), "🧠 **Мысли:** Поиск в финансовом отделе."
+        if any(w in text_low for w in restricted_drugs): 
+            return "⚖️ **[ЮРИДИЧЕСКИЙ ЩИТ]:** Препараты этой группы отпускаются строго по рецепту врача (форма 107-1/у).\n\n[AGENT_ID:Цербер]", None
+            
+        if any(w in text_low for w in ["что такое", "значение"]): return dict_dept(text), None
+        elif any(w in text_low for w in ["марж", "выручк"]): return finance_dept(text), None
         return None, None
 
 def search_medicine_registry(query):
@@ -28,7 +50,6 @@ def search_medicine_registry(query):
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
         if med_name in query:
             status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
-            thoughts = f"🧠 **Ход мыслей (Реестр):**\n1. Получил запрос: {query}\n2. Проверяю базу данных SQLite.\n3. Найдено лекарство: {med_info['name']}.\n4. Формирую карточку."
             return f"""📋 **Найдено в Реестре: {med_info['name']}**
 
 | Параметр | Значение |
@@ -40,33 +61,46 @@ def search_medicine_registry(query):
 | 🤒 **Показания** | {med_info['indications']} |
 | 📝 **Описание** | {med_info['description']} |
 
-*(Источник: Внутренний реестр)*""", thoughts
+*(Источник: Внутренний реестр)*""", "🧠 **Ход мыслей (Реестр):**\n1. Получил запрос.\n2. Проверяю базу SQLite.\n3. Найдено лекарство.\n4. Формирую карточку."
     return None, None
 
 def search_by_symptoms(query):
-    words = query.lower().replace("?", "").split()
-    stop_words = ["что", "есть", "какие", "препараты", "помогает", "можно", "от", "для"]
+    words = query.lower().replace("?", "").replace(",", "").split()
+    stop_words = ["что", "есть", "какие", "препараты", "помогает", "можно", "от", "для", "посоветуй", "принять", "лекарство", "привет", "меня", "у", "попить", "выпить", "таблетки"]
     keywords = [w[:5] for w in words if len(w) > 3 and w not in stop_words]
+    
     if not keywords: return None, None
+    
     found_meds = []
+    has_prescription = False
+    
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
         if any(kw in med_info["indications"].lower() for kw in keywords):
-            status = "🔴 Рец." if med_info["is_prescription"] else "🟢 Безрец."
+            status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
+            if med_info["is_prescription"]: has_prescription = True
             found_meds.append(f"- **{med_info['name']}** ({status}) — {med_info['indications']}")
+            
     if found_meds:
-        thoughts = "🧠 **Ход мыслей (Симптомы):**\n1. Ищу препараты по показаниям.\n2. Найдены совпадения."
-        return "📋 **Препараты по запросу:**\n\n" + "\n".join(found_meds[:5]) + "\n\n⚠️ *Справочная информация.*", thoughts
+        thoughts = "🧠 **Ход мыслей (Анализ симптома):**\n1. Выделил ключевые слова симптома.\n2. Нашел подходящие препараты в Реестре."
+        result = f"📋 **Возможные препараты по вашему запросу:**\n\n" + "\n".join(found_meds[:5]) + "\n\n"
+        
+        if has_prescription:
+            result += "⚖️ **Внимание!** В списке есть рецептурные препараты. Они отпускаются только по назначению врача.\n"
+            
+        result += "⚠️ *Имеются противопоказания. Информация носит справочный характер. Перед применением обязательно проконсультируйтесь с врачом или фармацевтом.*"
+        
+        return result, thoughts
     return None, None
 
 def web_search(query):
     try:
         clean_query = query.replace("расскажи про", "").replace("что такое", "").strip()
         search_url = f"https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote_plus(clean_query)}&utf8=&format=json&srlimit=1"
-        res = requests.get(search_url, headers={'User-Agent': 'Sibirskiy/4.5.1'}, timeout=5).json()
+        res = requests.get(search_url, headers={'User-Agent': 'Sibirskiy/4.5.2'}, timeout=5).json()
         if not res['query']['search']: return None, None
         page_title = res['query']['search'][0]['title']
         page_url = f"https://ru.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&titles={urllib.parse.quote_plus(page_title)}&format=json"
-        page_res = requests.get(page_url, headers={'User-Agent': 'Sibirskiy/4.5.1'}, timeout=5).json()
+        page_res = requests.get(page_url, headers={'User-Agent': 'Sibirskiy/4.5.2'}, timeout=5).json()
         extract = list(page_res['query']['pages'].values())[0].get('extract', '')
         return (page_title, extract) if extract else (None, None)
     except: return None, None
@@ -94,15 +128,18 @@ class LibraryAI:
     def ask(self, text, mode="normal"):
         text_low = text.lower()
         
+        # 1. Поиск по названию
         registry_result, thoughts = search_medicine_registry(text_low)
         if registry_result:
             warn = "\n\n🚨 **[ЮРИДИЧЕСКИЙ ЩИТ]:** Это рецептурный препарат!" if "Рецептурный" in registry_result else ""
             return f"🔍🧠 **[РЕЕСТР]:**\n{registry_result}{warn}\n\n[AGENT_ID:Цербер]", thoughts
             
-        if any(w in text_low for w in ["что есть от", "какие препараты от", "что помогает от"]):
-            symp_res, thoughts = search_by_symptoms(text_low)
-            if symp_res: return f"🔍🧠 **[СИМПТОМЫ]:**\n{symp_res}\n\n[AGENT_ID:Асклепий]", thoughts
+        # 2. Поиск по симптомам (Дружелюбный щит)
+        if any(w in text_low for w in ["что есть от", "какие препараты от", "что помогает от", "посоветуй от", "посоветуй что", "что можно от", "что принять от", "какое лекарство от", "что попить от", "что выпить от", "таблетки от", "лекарство от"]):
+            symp_res, symp_thoughts = search_by_symptoms(text_low)
+            if symp_res: return f"🔍🧠 **[СИМПТОМЫ]:**\n{symp_res}\n\n[AGENT_ID:Асклепий]", symp_thoughts
 
+        # 3. Википедия
         if mode in ["search", "search_think"]:
             title, full_text = web_search(text)
             if full_text:
@@ -111,6 +148,7 @@ class LibraryAI:
                 return f"🔍 **[SEARCH]:**\nСогласно «{title}»:\n\n{full_text[:1000]}...\n\n[AGENT_ID:Цербер]", thought
             return "🌐 **[SEARCH]:** Не найдено.\n\n[AGENT_ID:Цербер]", None
 
+        # 4. Генерация из базы
         length_type = "Короткий" if any(w in text_low for w in ["коротко", "кратко"]) else "Длинный" if any(w in text_low for w in ["подробно", "длинно"]) else "Средний"
         words = [w for w in re.sub(r'[^\w\s]', '', text_low).split() if w not in ["расскажи", "коротко", "подробно", "про", "что", "ты", "знаешь", "мне"]]
 

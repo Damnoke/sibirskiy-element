@@ -6,7 +6,7 @@ import re
 import sqlite3
 import csv
 import time
-import difflib  # <--- ВОТ ОН, СПАСИТЕЛЬНЫЙ ИМПОРТ
+import difflib
 
 class Agent:
     def __init__(self, name, category="Общее", accuracy=50.0, knowledge=0):
@@ -123,6 +123,17 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS error_logs (id INTEGER PRIMARY KEY, query TEXT, response TEXT, timestamp TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS unanswered_questions (id INTEGER PRIMARY KEY, question TEXT, timestamp TEXT, status TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY, user_query TEXT, ai_response TEXT, timestamp TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, query TEXT, source TEXT, rating INTEGER, timestamp TEXT)''')
+    conn.commit()
+    conn.close()
+
+def log_query_to_db(query, source):
+    """Записывает каждый запрос в аналитику (для дашборда)"""
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("INSERT INTO logs (query, source, rating, timestamp) VALUES (?, ?, ?, ?)", 
+              (query, source, 0, time.strftime("%Y-%m-%d %H:%M:%S")))
     conn.commit()
     conn.close()
 
@@ -242,7 +253,6 @@ def save_agents(agents_list=None):
 ALL_AGENTS = load_agents()
 
 def update_price(med_name, new_price):
-    """Обновляет цену препарата в базе данных"""
     init_db()
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()

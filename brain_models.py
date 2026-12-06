@@ -6,6 +6,7 @@ import re
 import sqlite3
 import csv
 import time
+import difflib  # <--- ВОТ ОН, СПАСИТЕЛЬНЫЙ ИМПОРТ
 
 class Agent:
     def __init__(self, name, category="Общее", accuracy=50.0, knowledge=0):
@@ -118,7 +119,6 @@ def init_db():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS agents (name TEXT PRIMARY KEY, category TEXT, accuracy REAL, knowledge INTEGER, vocabulary TEXT, chain TEXT)''')
-    # ДОБАВЛЕНА КОЛОНКА price
     c.execute('''CREATE TABLE IF NOT EXISTS medicines (name TEXT PRIMARY KEY, is_prescription INTEGER, forms TEXT, analogs TEXT, dosage TEXT, description TEXT, indications TEXT, incompatible TEXT, crypto_hash TEXT, active_ingredient TEXT, pack_sizes TEXT, price INTEGER)''')
     c.execute('''CREATE TABLE IF NOT EXISTS error_logs (id INTEGER PRIMARY KEY, query TEXT, response TEXT, timestamp TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS unanswered_questions (id INTEGER PRIMARY KEY, question TEXT, timestamp TEXT, status TEXT)''')
@@ -159,21 +159,23 @@ def load_medicines_from_csv():
     if os.path.exists("medicines.csv"):
         try:
             with open("medicines.csv", "r", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
+                reader = csv.reader(f)
+                header = next(reader)
                 for row in reader:
                     try:
-                        name = row.get("name", "").strip()
+                        if not row or len(row) < 3: continue
+                        name = row[0].strip()
                         if not name: continue
-                        is_pres = int(row.get("is_prescription", 0))
-                        forms = row.get("forms", "")
-                        analogs = row.get("analogs", "")
-                        dosage = row.get("dosage", "")
-                        desc = row.get("description", "")
-                        indic = row.get("indications", "")
-                        incompat = row.get("incompatible", "Нет данных")
-                        active_ing = row.get("active_ingredient", "Не указано")
-                        pack_sizes = row.get("pack_sizes", "10, 20, 50")
-                        price = int(row.get("price", 500)) # ЦЕНА ПО УМОЛЧАНИЮ
+                        is_pres = int(row[1]) if len(row) > 1 and row[1].isdigit() else 0
+                        forms = row[2] if len(row) > 2 else ""
+                        analogs = row[3] if len(row) > 3 else ""
+                        dosage = row[4] if len(row) > 4 else ""
+                        desc = row[5] if len(row) > 5 else ""
+                        indic = row[6] if len(row) > 6 else ""
+                        incompat = row[7] if len(row) > 7 else "Нет данных"
+                        active_ing = row[8] if len(row) > 8 else "Не указано"
+                        pack_sizes = row[9] if len(row) > 9 else "10, 20"
+                        price = int(row[10]) if len(row) > 10 and row[10].isdigit() else 500
                         
                         data_to_hash = f"{name}_{dosage}_{indic}".encode('utf-8')
                         crypto_hash = hashlib.sha256(data_to_hash).hexdigest()
@@ -187,51 +189,21 @@ def load_medicines_from_csv():
             pass
     conn.close()
 
-def load_medicines_from_csv():
-    init_db()
-    conn = sqlite3.connect(DB_FILE)
-    c = conn.cursor()
-    if os.path.exists("medicines.csv"):
-        try:
-            with open("medicines.csv", "r", encoding="utf-8") as f:
-                reader = csv.reader(f)
-                header = next(reader)  # Пропускаем шапку
-                
-                for row in reader:
-                    if not row or len(row) < 3: 
-                        continue  # Пропускаем пустые строки
-                        
-                    try:
-                        # Безопасно извлекаем данные. Если колонки нет — ставим заглушку.
-                        name = row[0].strip()
-                        if not name: continue
-                        
-                        is_pres = int(row[1]) if len(row) > 1 and row[1].isdigit() else 0
-                        forms = row[2] if len(row) > 2 else ""
-                        analogs = row[3] if len(row) > 3 else ""
-                        dosage = row[4] if len(row) > 4 else ""
-                        desc = row[5] if len(row) > 5 else ""
-                        indic = row[6] if len(row) > 6 else ""
-                        
-                        # Новые колонки (если их нет в старых строках, ставим заглушки)
-                        incompat = row[7] if len(row) > 7 else "Нет данных"
-                        active_ing = row[8] if len(row) > 8 else "Не указано"
-                        pack_sizes = row[9] if len(row) > 9 else "10, 20"
-                        price = int(row[10]) if len(row) > 10 and row[10].isdigit() else 500
-                        
-                        data_to_hash = f"{name}_{dosage}_{indic}".encode('utf-8')
-                        crypto_hash = hashlib.sha256(data_to_hash).hexdigest()
-                        
-                        # INSERT OR REPLACE автоматически удалит дубликаты по имени!
-                        c.execute('''INSERT OR REPLACE INTO medicines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', 
-                                  (name, is_pres, forms, analogs, dosage, desc, indic, incompat, crypto_hash, active_ing, pack_sizes, price))
-                    except Exception as e:
-                        print(f"Пропущена строка: {e}")
-            conn.commit()
-            print("База успешно загружена!")
-        except Exception as e: 
-            print(f"Ошибка чтения CSV: {e}")
-    conn.close()
+def load_medicines():
+    try:
+        load_medicines_from_csv()
+        conn = sqlite3.connect(DB_FILE)
+        c = conn.cursor()
+        c.execute("SELECT name, is_prescription, forms, analogs, dosage, description, indications, incompatible, crypto_hash, active_ingredient, pack_sizes, price FROM medicines")
+        rows = c.fetchall()
+        conn.close()
+        return {row[0].lower(): {
+            "name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], 
+            "dosage": row[4], "description": row[5], "indications": row[6], "incompatible": row[7], 
+            "hash": row[8], "active_ingredient": row[9], "pack_sizes": row[10], "price": row[11]
+        } for row in rows}
+    except Exception as e:
+        return {}
 
 MEDICINES_REGISTRY = load_medicines()
 
@@ -275,7 +247,6 @@ def update_price(med_name, new_price):
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     
-    # Ищем препарат по названию (нечеткий поиск)
     all_names = list(MEDICINES_REGISTRY.keys())
     matches = difflib.get_close_matches(med_name.lower(), all_names, n=1, cutoff=0.7)
     
@@ -284,7 +255,6 @@ def update_price(med_name, new_price):
         c.execute("UPDATE medicines SET price = ? WHERE name = ?", (new_price, MEDICINES_REGISTRY[found_key]['name']))
         conn.commit()
         conn.close()
-        # Обновляем локальный кэш
         MEDICINES_REGISTRY[found_key]['price'] = new_price
         return True, f"✅ Цена на **{MEDICINES_REGISTRY[found_key]['name']}** обновлена: {new_price} руб."
     

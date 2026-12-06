@@ -127,7 +127,7 @@ def triumvirate_check(med_info, query):
 def search_medicine_registry(query):
     clean_query = re.sub(r'[\(\)\[\]\{\}.,!?]', '', query.lower())
     words = clean_query.split()
-    stop_words = {"дай", "инфу", "по", "препарату", "или", "чем", "заменить", "аналог", "аналоги", "у", "нас", "закончился", "что", "такое", "таблетки", "мазь", "сироп", "подскажи", "дозировку", "можно", "пить", "проверяем", "поймет", "ли", "он", "запрос", "с", "ошибками"}
+    stop_words = {"дай", "инфу", "по", "препарату", "или", "чем", "заменить", "аналог", "аналоги", "у", "нас", "закончился", "что", "такое", "таблетки", "мазь", "сироп", "подскажи", "дозировку", "можно", "пить", "проверяем", "поймет", "ли", "он", "запрос", "с", "ошибками", "цена"}
     clean_words = [w for w in words if w not in stop_words and len(w) > 3]
 
     found_key = None
@@ -167,7 +167,6 @@ def search_medicine_registry(query):
         crypto_status = "✅ Крипто-паспорт: Целостность подтверждена (SHA-256)."
         triumvirate_text, triumvirate_thoughts = triumvirate_check(med_info, clean_query)
         
-        # ВЫЗЫВАЕМ УМНЫЙ ПРАЙС
         price_info = find_cheapest_analog(med_info.get("active_ingredient", ""), med_info.get("price", 500))
 
         card = f"""📋 **Найдено в Реестре: {med_info['name']}** (МНН: {med_info.get('active_ingredient', 'Не указано')})
@@ -348,30 +347,8 @@ class MasterAI:
             conn.execute("INSERT INTO unanswered_questions (question, timestamp) VALUES (?, ?)", (text, time.strftime("%Y-%m-%d %H:%M:%S")))
             conn.commit()
             conn.close()
-        except Exception: pass
-
-        final_res = "📝 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранён в Почту Архитектора.\n\n[AGENT_ID:Цербер]"
-        brain_models.log_query_to_db(text, "unanswered")
-        return final_res, "🧠 **Ход мыслей:** Сохранил вопрос в очередь обучения."
-        
-        for agent in brain_models.ALL_AGENTS:
-            for w in words:
-                if len(w) > 3:
-                    root = w[:4]
-                    for vocab_word in agent.vocabulary:
-                        if root in vocab_word:
-                            gen_text, gen_thoughts = agent.generate_text(vocab_word, length_type=length_type)
-                            if gen_text:
-                                final_res = f"📚 **[БАЗА ЗНАНИЙ ({agent.name})]:**\n{gen_text}\n\n[AGENT_ID:{agent.name}]"
-                                brain_models.log_query_to_db(text, "agents")
-                                return final_res, gen_thoughts
-
-        try:
-            conn = sqlite3.connect("agents_database.db")
-            conn.execute("INSERT INTO unanswered_questions (question, timestamp) VALUES (?, ?)", (text, time.strftime("%Y-%m-%d %H:%M:%S")))
-            conn.commit()
-            conn.close()
-        except Exception: pass
+        except Exception: 
+            pass
 
         final_res = "📝 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранён в Почту Архитектора.\n\n[AGENT_ID:Цербер]"
         brain_models.log_query_to_db(text, "unanswered")

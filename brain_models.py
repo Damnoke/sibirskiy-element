@@ -24,8 +24,7 @@ class Agent:
 
     def challenge_and_grow(self, response_text):
         response_hash = hashlib.md5(response_text.lower().encode()).hexdigest()
-        if response_hash in self.hidden_memory:
-            return False, "Ответ уже был в памяти."
+        if response_hash in self.hidden_memory: return False, "Ответ уже был."
         self.hidden_memory.add(response_hash)
         self.knowledge += 1
         self.accuracy = min(100.0, 50.0 + (self.knowledge * 0.25))
@@ -45,10 +44,8 @@ class Agent:
             if word not in self.vocabulary:
                 self.vocabulary.add(word)
                 new_words_count += 1
-            if word not in self.chain: 
-                self.chain[word] = {}
-            if next_word not in self.chain[word]:
-                self.chain[word][next_word] = 0
+            if word not in self.chain: self.chain[word] = {}
+            if next_word not in self.chain[word]: self.chain[word][next_word] = 0
             self.chain[word][next_word] += 1
 
         self.prune_memory()
@@ -57,30 +54,23 @@ class Agent:
             knowledge_gain = max(1, new_words_count // 10)
             self.knowledge += knowledge_gain
             self.accuracy = min(100.0, 50.0 + (self.knowledge * 0.25))
-            if self.get_level() == "Большой (Large) 🦅":
-                self.teach_others()
+            if self.get_level() == "Большой (Large) 🦅": self.teach_others()
             save_agents()
             return f"📖 {self.name} изучил текст! Новых слов: {new_words_count}."
         return f"⏸️ {self.name} уже знает все слова."
 
     def teach_others(self):
         global ALL_AGENTS
-        bridge_topics = {"Финансы": ["Медицина"], "Медицина": ["Финансы", "Безопасность"]}
         for agent in ALL_AGENTS:
-            if agent.name == self.name: continue 
-            if agent.category == self.category and agent.get_level() == "Малый (Small) 🐣":
+            if agent.name != self.name and agent.category == self.category and agent.get_level() == "Малый (Small) 🐣":
                 agent.knowledge += 1
                 agent.accuracy = min(100.0, 50.0 + (agent.knowledge * 0.25))
-            elif self.category in bridge_topics:
-                if agent.category in bridge_topics[self.category] and agent.get_level() != "Большой (Large) 🦅":
-                    agent.knowledge += 1 
-                    agent.accuracy = min(100.0, 50.0 + (agent.knowledge * 0.25))
 
     def prune_memory(self, max_connections=15):
         for word in self.chain:
             if len(self.chain[word]) > max_connections:
-                sorted_connections = sorted(self.chain[word].items(), key=lambda item: item[1], reverse=True)[:max_connections]
-                self.chain[word] = dict(sorted_connections)
+                sorted_conn = sorted(self.chain[word].items(), key=lambda item: item[1], reverse=True)[:max_connections]
+                self.chain[word] = dict(sorted_conn)
 
     def _generate_single_draft(self, start_word, max_len):
         current_word = start_word
@@ -96,16 +86,13 @@ class Agent:
         return " ".join(result).replace(" .", ".").replace(" ,", ",")
 
     def generate_text(self, start_word, length_type="Средний"):
-        if start_word not in self.vocabulary:
-            return None, f"Слово '{start_word}' не найдено."
-            
+        if start_word not in self.vocabulary: return None, f"Слово '{start_word}' не найдено."
         if length_type == "Короткий": max_len = 15
         elif length_type == "Длинный": max_len = 80
         else: max_len = 40
         
         drafts = [self._generate_single_draft(start_word, max_len) for _ in range(5)]
-        best_draft = ""
-        best_score = -1
+        best_draft, best_score = "", -1
         thought_process = "🧠 **Ход мыслей (Рефлексия):**\n"
         
         for idx, draft in enumerate(drafts, 1):
@@ -114,8 +101,7 @@ class Agent:
             score = len(words) - repeat_penalty
             thought_process += f"- Вариант {idx}: Балл {score}\n"
             if score > best_score:
-                best_score = score
-                best_draft = draft
+                best_score, best_draft = score, draft
         
         thought_process += "✅ Выбран лучший вариант."
         if not best_draft.endswith("."): best_draft += "."
@@ -132,9 +118,11 @@ def init_db():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS agents (name TEXT PRIMARY KEY, category TEXT, accuracy REAL, knowledge INTEGER, vocabulary TEXT, chain TEXT)''')
-    c.execute('''CREATE TABLE IF NOT EXISTS medicines (name TEXT PRIMARY KEY, is_prescription INTEGER, forms TEXT, analogs TEXT, dosage TEXT, description TEXT, indications TEXT)''')
+    # ДОБАВЛЕНА КОЛОНКА price
+    c.execute('''CREATE TABLE IF NOT EXISTS medicines (name TEXT PRIMARY KEY, is_prescription INTEGER, forms TEXT, analogs TEXT, dosage TEXT, description TEXT, indications TEXT, incompatible TEXT, crypto_hash TEXT, active_ingredient TEXT, pack_sizes TEXT, price INTEGER)''')
     c.execute('''CREATE TABLE IF NOT EXISTS error_logs (id INTEGER PRIMARY KEY, query TEXT, response TEXT, timestamp TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS unanswered_questions (id INTEGER PRIMARY KEY, question TEXT, timestamp TEXT, status TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY, user_query TEXT, ai_response TEXT, timestamp TEXT)''')
     conn.commit()
     conn.close()
 
@@ -156,6 +144,14 @@ def log_unanswered_question(question):
         conn.commit()
     conn.close()
 
+def log_audit(query, response):
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("INSERT INTO audit_logs (user_query, ai_response, timestamp) VALUES (?, ?, ?)", (query, response, time.strftime("%Y-%m-%d %H:%M:%S")))
+    conn.commit()
+    conn.close()
+
 def load_medicines_from_csv():
     init_db()
     conn = sqlite3.connect(DB_FILE)
@@ -166,7 +162,6 @@ def load_medicines_from_csv():
                 reader = csv.DictReader(f)
                 for row in reader:
                     try:
-                        # Используем .get() для безопасности
                         name = row.get("name", "").strip()
                         if not name: continue
                         is_pres = int(row.get("is_prescription", 0))
@@ -175,14 +170,21 @@ def load_medicines_from_csv():
                         dosage = row.get("dosage", "")
                         desc = row.get("description", "")
                         indic = row.get("indications", "")
+                        incompat = row.get("incompatible", "Нет данных")
+                        active_ing = row.get("active_ingredient", "Не указано")
+                        pack_sizes = row.get("pack_sizes", "10, 20, 50")
+                        price = int(row.get("price", 500)) # ЦЕНА ПО УМОЛЧАНИЮ
                         
-                        c.execute('''INSERT OR REPLACE INTO medicines VALUES (?, ?, ?, ?, ?, ?, ?)''', 
-                                  (name, is_pres, forms, analogs, dosage, desc, indic))
+                        data_to_hash = f"{name}_{dosage}_{indic}".encode('utf-8')
+                        crypto_hash = hashlib.sha256(data_to_hash).hexdigest()
+                        
+                        c.execute('''INSERT OR REPLACE INTO medicines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', 
+                                  (name, is_pres, forms, analogs, dosage, desc, indic, incompat, crypto_hash, active_ing, pack_sizes, price))
                     except Exception as e:
-                        print(f"Пропущена битая строка в CSV: {e}")
+                        pass
             conn.commit()
         except Exception as e: 
-            print(f"Ошибка чтения CSV: {e}")
+            pass
     conn.close()
 
 def load_medicines():
@@ -190,13 +192,16 @@ def load_medicines():
         load_medicines_from_csv()
         conn = sqlite3.connect(DB_FILE)
         c = conn.cursor()
-        c.execute("SELECT name, is_prescription, forms, analogs, dosage, description, indications FROM medicines")
+        c.execute("SELECT name, is_prescription, forms, analogs, dosage, description, indications, incompatible, crypto_hash, active_ingredient, pack_sizes, price FROM medicines")
         rows = c.fetchall()
         conn.close()
-        return {row[0].lower(): {"name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], "dosage": row[4], "description": row[5], "indications": row[6]} for row in rows}
+        return {row[0].lower(): {
+            "name": row[0], "is_prescription": bool(row[1]), "forms": row[2], "analogs": row[3], 
+            "dosage": row[4], "description": row[5], "indications": row[6], "incompatible": row[7], 
+            "hash": row[8], "active_ingredient": row[9], "pack_sizes": row[10], "price": row[11]
+        } for row in rows}
     except Exception as e:
-        print(f"Ошибка базы: {e}")
-        return {} # Если упало, возвращаем пустой словарь, чтобы сайт не ломался
+        return {}
 
 MEDICINES_REGISTRY = load_medicines()
 

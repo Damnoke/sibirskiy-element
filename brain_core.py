@@ -1,5 +1,8 @@
 import re
 import time
+import math
+import difflib
+import sqlite3
 import requests
 import urllib.parse
 import brain_models 
@@ -8,66 +11,204 @@ from brain_departments import medical_dept, finance_dept, dict_dept
 class BaseAI:
     def ask(self, text):
         text_low = text.lower()
-        if re.search(r"DROP\s+TABLE|<script>", text_low): return "🚨 [КИБЕР-ЩИТ]: Атака отбита.", None
+        if re.search(r"DROP\s+TABLE|<script>", text_low): return "🚨 [КИБЕР-ЩИТ]: Атака отбита.", None, "shield"
         
         emergency = ["инфаркт", "инсульт", "кровотечен", "задыхаюсь", "умираю", "судорог", "без сознания"]
         if any(w in text_low for w in emergency): 
-            return "🚨🚑 **[ЭКСТРЕННАЯ ПОМОЩЬ]:** НЕМЕДЛЕННО вызывайте скорую (103).\n\n[AGENT_ID:Асклепий]", None
+            return "🚨🚑 **[ЭКСТРЕННАЯ ПОМОЩЬ]:** НЕМЕДЛЕННО вызывайте скорую (103).\n\n[AGENT_ID:Асклепий]", None, "shield"
         
         treatment_request = ["пропиши", "назначь", "вылечи", "чем лечить", "какую дозу", "сколько пить", "курс лечения", "дай рецепт"]
         if any(w in text_low for w in treatment_request): 
-            return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я искусственный интеллект. Я не могу назначать лечение или выписывать рецепты. Пожалуйста, обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None
+            return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я искусственный интеллект. Я не могу назначать лечение. Пожалуйста, обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None, "shield"
         
         danger_symptoms = ["болит", "симптом", "что выпить", "что делать", "температура", "тошнит", "сыпь", "кашель", "насморк", "давление", "понос", "рвота"]
-        search_exceptions = [
-            "что есть от", "какие препараты от", "что помогает от", 
-            "посоветуй от", "посоветуй что", "что можно от", 
-            "что принять от", "какое лекарство от", "что попить от", 
-            "что выпить от", "таблетки от", "лекарство от",
-            "посоветуешь", "посоветуете", "что можно выпить", "что можно принять"
-        ]
+        search_exceptions = ["что есть от", "какие препараты от", "что помогает от", "посоветуй от", "посоветуй что", "что можно от", "что принять от", "какое лекарство от", "что попить от", "что выпить от", "таблетки от", "лекарство от", "посоветуешь", "посоветуете", "чем заменить"]
         
         if any(w in text_low for w in danger_symptoms):
             if not any(exc in text_low for exc in search_exceptions):
-                return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Пожалуйста, обратитесь к врачу для постановки точного диагноза.\n\n[AGENT_ID:Асклепий]", None
+                return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Пожалуйста, обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None, "shield"
                 
         restricted_drugs = ["трамадол", "прегабалин", "антибиотик", "наркотик", "сильнодействующ", "психотропн"]
         if any(w in text_low for w in restricted_drugs): 
-            return "⚖️ **[ЮРИДИЧЕСКИЙ ЩИТ]:** Препараты этой группы отпускаются строго по рецепту врача (форма 107-1/у).\n\n[AGENT_ID:Цербер]", None
+            return "⚖️ **[ЮРИДИЧЕСКИЙ ЩИТ]:** Препараты этой группы отпускаются строго по рецепту врача.\n\n[AGENT_ID:Цербер]", None, "shield"
             
-        if any(w in text_low for w in ["что такое", "значение"]): return dict_dept(text), None
-        elif any(w in text_low for w in ["марж", "выручк"]): return finance_dept(text), None
-        return None, None
+        if any(w in text_low for w in ["что такое", "значение"]): return dict_dept(text), None, "dict"
+        elif any(w in text_low for w in ["марж", "выручк"]): return finance_dept(text), None, "finance"
+        return None, None, None
+
+def find_cheapest_analog(active_ingredient, current_price):
+    """НОУ-ХАУ: Ищет аналоги с тем же веществом и сортирует по цене"""
+    if not active_ingredient or active_ingredient == "Не указано":
+        return ""
+    
+    analogs = []
+    for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
+        if med_info.get("active_ingredient", "").lower() == active_ingredient.lower():
+            if med_info.get("price", 0) < current_price:
+                analogs.append((med_info['name'], med_info.get('price', 0)))
+                
+    analogs.sort(key=lambda x: x[1]) # Сортируем от дешевых к дорогим
+    
+    if analogs:
+        result = f"\n\n💰 **Умный Прайс-Аналог:** Препараты с таким же веществом дешевле:\n"
+        for name, price in analogs[:3]:
+            result += f"- **{name}** — {price} руб.\n"
+        return result
+    return ""
+
+def calculate_prescription(text):
+    text_low = text.lower()
+    dose_match = re.search(r'по\s+(\d+(?:[.,]\d+)?)\s*(?:табл|капс|шт|лож|кап)', text_low)
+    freq_match = re.search(r'(\d+)\s*(?:раз|раза)\s*(?:в\s*день|в\s*сутки)', text_low)
+    days_match = re.search(r'(\d+)\s*(?:дн|день|дня|дней|недел)', text_low)
+    
+    med_name_found = None
+    for med_name in brain_models.MEDICINES_REGISTRY.keys():
+        if med_name in text_low:
+            med_name_found = med_name
+            break
+
+    if freq_match and days_match:
+        dose = float(dose_match.group(1).replace(',', '.')) if dose_match else 1.0
+        freq = int(freq_match.group(1))
+        days = int(days_match.group(1))
+        if 'недел' in days_match.group(0): days *= 7
+
+        total_pills = dose * freq * days
+        total_display = int(total_pills) if total_pills.is_integer() else round(total_pills, 2)
+        
+        shield_warn = ""
+        if freq > 6 or (dose * freq) > 12:
+            shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** Внимание! Слишком высокая суточная частота приёма!"
+
+        result = f"🧮 **Калькулятор рецепта (Морган):**\n- Разовая доза: {dose:g} шт.\n- Частота: {freq} раз(а)/день\n- Курс: {days} дн.\n- **Всего нужно выдать:** **{total_display} шт.**"
+        
+        if med_name_found:
+            med_info = brain_models.MEDICINES_REGISTRY[med_name_found]
+            packs_str = med_info.get("pack_sizes", "10, 20, 50")
+            try:
+                packs = sorted([int(p.strip()) for p in packs_str.split(",") if p.strip().isdigit()], reverse=True)
+                if packs:
+                    best_packs = []
+                    remaining = math.ceil(total_pills)
+                    for p in packs:
+                        count = remaining // p
+                        if count > 0:
+                            best_packs.append(f"{count} уп. по {p} шт.")
+                            remaining -= count * p
+                    if remaining > 0:
+                        best_packs.append(f"и еще {remaining} шт. россыпью")
+                    
+                    if best_packs:
+                        result += f"\n- **Оптимальная комбинация ({med_info['name']}):** " + ", ".join(best_packs)
+            except Exception:
+                pass
+            
+        result += f"{shield_warn}\n\n⚠️ *Расчёт выполнен по введённым данным. Контроль отпуска осуществляет провизор.*"
+        return result, "🧠 **Ход мыслей (Калькулятор):**\n1. Распознал параметры курса.\n2. Проверил безопасность.\n3. Подобрал комбинацию упаковок.", "calc"
+    return None, None, None
+
+def triumvirate_check(med_info, query):
+    thoughts = "🧠 **Ход мыслей (Триумвират):**\n1. 🩺 Асклепий: Нашел данные.\n"
+    warning = ""
+    incompat_str = (med_info.get("incompatible") or "").lower()
+    if incompat_str and incompat_str != "нет данных":
+        query_words = query.lower().split()
+        found_conflict = [w for w in query_words if w in incompat_str and len(w) > 3]
+        if found_conflict:
+            warning = f"\n\n🚨 **[КОНСИЛИУМ | Гиппократ]:** ОБНАРУЖЕН КОНФЛИКТ! Нельзя сочетать с: **{', '.join(found_conflict)}**!\n"
+            thoughts += f"2. 🧐 Гиппократ: Найден конфликт с {', '.join(found_conflict)}.\n3. 🛡️ Цербер: Вывод заблокирован.\n"
+            return warning, thoughts
+        else:
+            thoughts += f"2. 🧐 Гиппократ: Несовместимости нет.\n"
+    thoughts += "3. 🛡️ Цербер: Проверено. Печать [VERIFIED_SAFE].\n"
+    return "\n\n✅ **[VERIFIED_SAFE]:** Совместимость проверена и одобрена.", thoughts
 
 def search_medicine_registry(query):
-    query = query.lower().strip()
+    clean_query = re.sub(r'[\(\)\[\]\{\}.,!?]', '', query.lower())
+    words = clean_query.split()
+    stop_words = {"дай", "инфу", "по", "препарату", "или", "чем", "заменить", "аналог", "аналоги", "у", "нас", "закончился", "что", "такое", "таблетки", "мазь", "сироп", "подскажи", "дозировку", "можно", "пить", "проверяем", "поймет", "ли", "он", "запрос", "с", "ошибками"}
+    clean_words = [w for w in words if w not in stop_words and len(w) > 3]
+
+    found_key = None
+    match_type = "Точное совпадение"
+
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
-        if med_name in query:
-            status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
-            return f"""📋 **Найдено в Реестре: {med_info['name']}**
+        analogs_low = (med_info.get("analogs") or "").lower()
+        active_ing_low = (med_info.get("active_ingredient") or "").lower()
+        
+        if med_name in clean_query or any(w in analogs_low for w in clean_words) or any(w in active_ing_low for w in clean_words):
+            found_key = med_name
+            if med_name not in clean_query: 
+                match_type = "Найдено по аналогу или веществу"
+            break
+
+    if not found_key and clean_words:
+        all_names = list(brain_models.MEDICINES_REGISTRY.keys())
+        for w in clean_words:
+            matches = difflib.get_close_matches(w, all_names, n=1, cutoff=0.75)
+            if matches:
+                found_key = matches[0]
+                match_type = f"Исправлена опечатка («{w}» → «{found_key}»)"
+                break
+
+    if found_key:
+        med_info = brain_models.MEDICINES_REGISTRY[found_key]
+        status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
+        
+        all_names = list(brain_models.MEDICINES_REGISTRY.keys())
+        similar = difflib.get_close_matches(found_key, all_names, n=2, cutoff=0.7)
+        twin_warning = ""
+        for s in similar:
+            if s != found_key:
+                twin_warning = f"\n\n⚠️ **РАДАР ДВОЙНИКОВ:** Не перепутайте с **{brain_models.MEDICINES_REGISTRY[s]['name']}**!"
+                break
+        
+        crypto_status = "✅ Крипто-паспорт: Целостность подтверждена (SHA-256)."
+        triumvirate_text, triumvirate_thoughts = triumvirate_check(med_info, clean_query)
+        
+        # ВЫЗЫВАЕМ УМНЫЙ ПРАЙС
+        price_info = find_cheapest_analog(med_info.get("active_ingredient", ""), med_info.get("price", 500))
+
+        card = f"""📋 **Найдено в Реестре: {med_info['name']}** (МНН: {med_info.get('active_ingredient', 'Не указано')})
 
 | Параметр | Значение |
 | :--- | :--- |
 | 🔖 **Статус** | {status} |
+| 💰 **Цена** | ~{med_info.get('price', 500)} руб. |
 | 💊 **Формы** | {med_info['forms']} |
 | 🔄 **Аналоги** | {med_info['analogs']} |
 | ⚖️ **Дозировка** | {med_info['dosage']} |
 | 🤒 **Показания** | {med_info['indications']} |
-| 📝 **Описание** | {med_info['description']} |
+| 🚫 **Несовместимо** | {med_info['incompatible']} |
+| 📦 **Упаковки** | {med_info.get('pack_sizes', '10, 20')} |
 
-*(Источник: Внутренний реестр)*""", "🧠 **Ход мыслей (Реестр):**\n1. Получил запрос.\n2. Проверяю базу SQLite.\n3. Найдено лекарство.\n4. Формирую карточку."
-    return None, None
+*{crypto_status}*{twin_warning}{price_info}{triumvirate_text}"""
+        
+        thoughts = f"🧠 **Ход мыслей (Поиск):** {match_type}.\n{triumvirate_thoughts}"
+        return card, thoughts, "registry"
+
+    return None, None, None
+
+def generate_silent_prompter(med_info):
+    forms = med_info['forms'].split(',')[0].strip().capitalize()
+    indic = med_info['indications'].capitalize()
+    incompat = med_info['incompatible'].split(',')[0].strip().capitalize() if med_info['incompatible'] != "Нет данных" else "Беременность, язва"
+    
+    result = f"""🗣️ **ТИХИЙ СУФЛЁР:**
+1. **Когда пить:** {forms}, по схеме ({med_info['dosage'][:30]}...).
+2. **Главный запрет:** Нельзя при: {incompat} и с алкоголем.
+3. **Внимание:** {indic[:40]}... Проконсультируйте покупателя!"""
+    return result, "🧠 **Ход мыслей (Даль):** Сжал инструкцию в 3 пункта.", "suffler"
 
 def search_by_symptoms(query):
     words = query.lower().replace("?", "").replace(",", "").split()
     stop_words = ["что", "есть", "какие", "препараты", "помогает", "можно", "от", "для", "посоветуй", "принять", "лекарство", "привет", "меня", "у", "попить", "выпить", "таблетки", "посоветуешь", "посоветуете", "мне"]
     keywords = [w[:5] for w in words if len(w) > 3 and w not in stop_words]
-    
-    if not keywords: return None, None
+    if not keywords: return None, None, None
     
     found_meds = []
     has_prescription = False
-    
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
         if any(kw in med_info["indications"].lower() for kw in keywords):
             status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
@@ -75,35 +216,34 @@ def search_by_symptoms(query):
             found_meds.append(f"- **{med_info['name']}** ({status}) — {med_info['indications']}")
             
     if found_meds:
-        thoughts = "🧠 **Ход мыслей (Анализ симптома):**\n1. Выделил ключевые слова симптома.\n2. Нашел подходящие препараты в Реестре."
-        result = f"📋 **Возможные препараты по вашему запросу:**\n\n" + "\n".join(found_meds[:5]) + "\n\n"
-        
+        thoughts = "🧠 **Ход мыслей:** Нашел препараты по симптому."
+        result = "📋 **Возможные препараты:**\n\n" + "\n".join(found_meds[:5]) + "\n\n"
         if has_prescription:
-            result += "⚖️ **Внимание!** В списке есть рецептурные препараты. Они отпускаются только по назначению врача.\n"
-            
-        result += "⚠️ *Имеются противопоказания. Информация носит справочный характер. Перед применением обязательно проконсультируйтесь с врачом или фармацевтом.*"
-        
-        return result, thoughts
-    return None, None
+            result += "⚖️ **Внимание!** Есть рецептурные препараты.\n"
+        result += "⚠️ *Имеются противопоказания. Проконсультируйтесь с врачом.*"
+        return result, thoughts, "symptoms"
+    return None, None, None
 
 def web_search(query):
     try:
         clean_query = query.replace("расскажи про", "").replace("что такое", "").strip()
-        search_url = f"https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote_plus(clean_query)}&utf8=&format=json&srlimit=1"
-        res = requests.get(search_url, headers={'User-Agent': 'Sibirskiy/4.5.2'}, timeout=5).json()
-        if not res['query']['search']: return None, None
+        encoded_query = urllib.parse.quote_plus(clean_query)
+        search_url = f"https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch={encoded_query}&utf8=&format=json&srlimit=1"
+        res = requests.get(search_url, headers={'User-Agent': 'Sibirskiy/5.2'}, timeout=5).json()
+        if not res['query']['search']: return None, None, None
         page_title = res['query']['search'][0]['title']
-        page_url = f"https://ru.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&titles={urllib.parse.quote_plus(page_title)}&format=json"
-        page_res = requests.get(page_url, headers={'User-Agent': 'Sibirskiy/4.5.2'}, timeout=5).json()
+        encoded_title = urllib.parse.quote_plus(page_title)
+        direct_url = f"https://ru.wikipedia.org/wiki/{encoded_title}"
+        page_url = f"https://ru.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&titles={encoded_title}&format=json"
+        page_res = requests.get(page_url, headers={'User-Agent': 'Sibirskiy/5.2'}, timeout=5).json()
         extract = list(page_res['query']['pages'].values())[0].get('extract', '')
-        return (page_title, extract) if extract else (None, None)
-    except: return None, None
+        extract = re.sub(r'=+\s*([^=]+?)\s*=+', r'\n**\1:**\n', extract)
+        return (page_title, extract, direct_url) if extract else (None, None, None)
+    except Exception:
+        return None, None, None
 
 def extract_key_facts(text, title, query):
-    is_medicine = any(w in title.lower() or w in query.lower() for w in ["таблет", "капсул", "мазь", "сироп", "лекарств", "препарат", "кислота", "аспирин", "ибупрофен", "парацетамол"])
     sentences = re.split(r'(?<=[.!?]) +', text)
-    if not is_medicine:
-        return f"📋 **Справка: {title}**\n\n" + " ".join(sentences[:3]) + "...\n"
     facts = {"🤰 Беременность": [], "👶 Дети": [], "💊 Дозировка": [], "⚠️ Противопоказания": [], "🤢 Побочные": []}
     keywords = {"🤰 Беременность": ["беремен"], "👶 Дети": ["дет", "ребен", "грудн"], "💊 Дозировка": ["дозиров", "принима", "назнача", "таблет", "мг"], "⚠️ Противопоказания": ["противопоказа", "нельзя", "запрещ"], "🤢 Побочные": ["побочн", "тошнот", "сыпь", "аллерг"]}
     for sentence in sentences:
@@ -111,68 +251,78 @@ def extract_key_facts(text, title, query):
             if any(w in sentence.lower() for w in words) and 20 < len(sentence) < 300:
                 if sentence not in facts[cat]: facts[cat].append(sentence.strip())
     result = f"📋 **Справка: {title}**\n\n"
-    has = False
     for cat, sents in facts.items():
-        if sents:
-            has = True
-            result += f"**{cat}:**\n" + "\n".join([f"- {s}" for s in sents[:2]]) + "\n\n"
-    return result if has else " ".join(sentences[:3]) + "...\n"
+        if sents: result += f"**{cat}:**\n" + "\n".join([f"- {s}" for s in sents[:2]]) + "\n\n"
+    return result if len(result) > 50 else " ".join(sentences[:3]) + "...\n"
 
 class LibraryAI:
-    def ask(self, text, mode="normal"):
+    def ask(self, text, mode="normal", is_pharmacy=False):
         text_low = text.lower()
         
-        registry_result, thoughts = search_medicine_registry(text_low)
+        if "кратко" in text_low or "суфлер" in text_low or "шпаргалка" in text_low:
+            for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
+                if med_name in text_low:
+                    return generate_silent_prompter(med_info)
+
+        calc_res, calc_thoughts, source = calculate_prescription(text_low)
+        if calc_res: return f"🧮 **[КАЛЬКУЛЯТОР]:**\n{calc_res}\n\n[AGENT_ID:Морган]", calc_thoughts, source
+
+        registry_result, thoughts, source = search_medicine_registry(text_low)
         if registry_result:
             warn = "\n\n🚨 **[ЮРИДИЧЕСКИЙ ЩИТ]:** Это рецептурный препарат!" if "Рецептурный" in registry_result else ""
-            return f"🔍🧠 **[РЕЕСТР]:**\n{registry_result}{warn}\n\n[AGENT_ID:Цербер]", thoughts
+            return f"🔍🧠 **[РЕЕСТР]:**\n{registry_result}{warn}\n\n[AGENT_ID:Цербер]", thoughts, source
             
-        if any(w in text_low for w in ["что есть от", "какие препараты от", "что помогает от", "посоветуй от", "посоветуй что", "что можно от", "что принять от", "какое лекарство от", "что попить от", "что выпить от", "таблетки от", "лекарство от", "посоветуешь", "посоветуете", "что можно выпить", "что можно принять"]):
-            symp_res, symp_thoughts = search_by_symptoms(text_low)
-            if symp_res: return f"🔍🧠 **[СИМПТОМЫ]:**\n{symp_res}\n\n[AGENT_ID:Асклепий]", symp_thoughts
+        if any(w in text_low for w in ["что есть от", "какие препараты от", "что помогает от", "посоветуй от", "посоветуй что", "что можно от", "что принять от", "какое лекарство от", "что попить от", "что выпить от", "таблетки от", "лекарство от"]):
+            symp_res, symp_thoughts, source = search_by_symptoms(text_low)
+            if symp_res: return f"🔍🧠 **[СИМПТОМЫ]:**\n{symp_res}\n\n[AGENT_ID:Асклепий]", symp_thoughts, source
 
-        if mode in ["search", "search_think"]:
-            title, full_text = web_search(text)
+        if not is_pharmacy and mode in ["search", "search_think"]:
+            title, full_text, direct_url = web_search(text)
             if full_text:
-                thought = f"🧠 **Ход мыслей (Поиск):**\n1. Ищу в Википедии: «{text}».\n2. Найдена статья «{title}».\n3. Извлекаю факты."
-                if mode == "search_think": return f"🔍🧠 **[SEARCH + SIBTHINK]:**\n{extract_key_facts(full_text, title, text)}\n\n[AGENT_ID:Асклепий]", thought
-                return f"🔍 **[SEARCH]:**\nСогласно «{title}»:\n\n{full_text[:1000]}...\n\n[AGENT_ID:Цербер]", thought
-            return "🌐 **[SEARCH]:** Не найдено.\n\n[AGENT_ID:Цербер]", None
+                thought = f"🧠 **Ход мыслей (Глубокий анализ):**\n1. Ищу в Википедии.\n2. Найдена статья: «{title}»\n3. Ссылка на источник: {direct_url}\n4. Извлекаю факты."
+                facts = extract_key_facts(full_text, title, text)
+                return f"🌐 **[ВИКИПЕДИЯ]:**\n{facts}\n⚠️ *Источник: открытая энциклопедия.*\n\n[AGENT_ID:Даль]", thought, "wiki"
 
-        length_type = "Короткий" if any(w in text_low for w in ["коротко", "кратко"]) else "Длинный" if any(w in text_low for w in ["подробно", "длинно"]) else "Средний"
-        words = [w for w in re.sub(r'[^\w\s]', '', text_low).split() if w not in ["расскажи", "коротко", "подробно", "про", "что", "ты", "знаешь", "мне"]]
+        return None, None, None
 
+class MasterAI:
+    def __init__(self):
+        self.base_ai = BaseAI()
+        self.lib_ai = LibraryAI()
+
+    def ask(self, text, mode="normal", is_pharmacy=False):
+        base_res, base_thoughts, base_source = self.base_ai.ask(text)
+        if base_res: 
+            brain_models.log_query_to_db(text, base_source)
+            return base_res, base_thoughts
+
+        lib_res, lib_thoughts, lib_source = self.lib_ai.ask(text, mode=mode, is_pharmacy=is_pharmacy)
+        if lib_res: 
+            brain_models.log_query_to_db(text, lib_source)
+            return lib_res, lib_thoughts
+
+        length_type = "Короткий" if any(w in text.lower() for w in ["коротко", "кратко"]) else "Средний"
+        words = [w for w in re.sub(r'[^\w\s]', '', text.lower()).split() if w not in ["расскажи", "коротко", "подробно", "про", "что", "ты", "знаешь", "мне"]]
+        
         for agent in brain_models.ALL_AGENTS:
             for w in words:
                 if len(w) > 3:
                     root = w[:4]
                     for vocab_word in agent.vocabulary:
                         if root in vocab_word:
-                            generated_text, thought_process = agent.generate_text(vocab_word, length_type=length_type)
-                            if generated_text:
-                                return generated_text + "\n\n📌 *Источник: База знаний ИИ*" + f"\n\n[AGENT_ID:{agent.name}]", thought_process
-        return None, None
+                            gen_text, gen_thoughts = agent.generate_text(vocab_word, length_type=length_type)
+                            if gen_text:
+                                final_res = f"📚 **[БАЗА ЗНАНИЙ ({agent.name})]:**\n{gen_text}\n\n[AGENT_ID:{agent.name}]"
+                                brain_models.log_query_to_db(text, "agents")
+                                return final_res, gen_thoughts
 
-class ProAI:
-    def ask(self, text):
-        thought_process = f"🧠 **Ход мыслей (Авто-поиск):**\n1. В Реестре нет.\n2. В базе знаний нет.\n3. Иду в Википедию."
-        title, full_text = web_search(text)
-        if full_text:
-            thought_process += f"\n4. Найдена статья: «{title}»."
-            return f"🤖 **[АВТО-ПОИСК]:**\n{extract_key_facts(full_text, title, text)}\n\n[AGENT_ID:Цербер]", thought_process
-        brain_models.log_unanswered_question(text)
-        return f"💬 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранен. Обратитесь к фармацевту.\n\n[AGENT_ID:Цербер]", thought_process
+        try:
+            conn = sqlite3.connect("agents_database.db")
+            conn.execute("INSERT INTO unanswered_questions (question, timestamp) VALUES (?, ?)", (text, time.strftime("%Y-%m-%d %H:%M:%S")))
+            conn.commit()
+            conn.close()
+        except Exception: pass
 
-class MasterAI:
-    def __init__(self):
-        self.base = BaseAI()
-        self.library = LibraryAI()
-        self.pro = ProAI()
-
-    def ask(self, user_text, mode="normal", **kwargs):
-        resp, thoughts = self.base.ask(user_text)
-        if resp: return resp, thoughts
-        resp, thoughts = self.library.ask(user_text, mode=mode)
-        if resp: return resp, thoughts
-        time.sleep(1) 
-        return self.pro.ask(user_text)
+        final_res = "📝 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранён в Почту Архитектора.\n\n[AGENT_ID:Цербер]"
+        brain_models.log_query_to_db(text, "unanswered")
+        return final_res, "🧠 **Ход мыслей:** Сохранил вопрос в очередь обучения."

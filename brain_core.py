@@ -189,6 +189,7 @@ def search_medicine_registry(query):
         
         thoughts = f"🧠 **Ход мыслей (Поиск):** {match_type}.\n{triumvirate_thoughts}"
         return card, thoughts, "registry"
+        
     return None, None, None
 
 def generate_silent_prompter(med_info):

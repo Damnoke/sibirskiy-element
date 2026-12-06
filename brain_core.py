@@ -37,7 +37,6 @@ class BaseAI:
         return None, None, None
 
 def find_cheapest_analog(active_ingredient, current_price):
-    """НОУ-ХАУ: Ищет аналоги с тем же веществом и сортирует по цене"""
     if not active_ingredient or active_ingredient == "Не указано":
         return ""
     
@@ -47,7 +46,7 @@ def find_cheapest_analog(active_ingredient, current_price):
             if med_info.get("price", 0) < current_price:
                 analogs.append((med_info['name'], med_info.get('price', 0)))
                 
-    analogs.sort(key=lambda x: x[1]) # Сортируем от дешевых к дорогим
+    analogs.sort(key=lambda x: x[1])
     
     if analogs:
         result = f"\n\n💰 **Умный Прайс-Аналог:** Препараты с таким же веществом дешевле:\n"
@@ -152,7 +151,7 @@ def search_medicine_registry(query):
                 match_type = f"Исправлена опечатка («{w}» → «{found_key}»)"
                 break
 
-        if found_key:
+    if found_key:
         med_info = brain_models.MEDICINES_REGISTRY[found_key]
         status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
         
@@ -166,9 +165,9 @@ def search_medicine_registry(query):
         
         crypto_status = "✅ Крипто-паспорт: Целостность подтверждена (SHA-256)."
         triumvirate_text, triumvirate_thoughts = triumvirate_check(med_info, clean_query)
+        
         price_info = find_cheapest_analog(med_info.get("active_ingredient", ""), med_info.get("price", 500))
 
-        # ФУНКЦИЯ ОЧИСТКИ ДЛЯ ТАБЛИЦЫ (чтобы не было разрывов)
         def clean_val(val):
             return str(val).replace("\n", " ").replace("|", "/") if val else ""
 
@@ -189,7 +188,7 @@ def search_medicine_registry(query):
         
         thoughts = f"🧠 **Ход мыслей (Поиск):** {match_type}.\n{triumvirate_thoughts}"
         return card, thoughts, "registry"
-        
+
     return None, None, None
 
 def generate_silent_prompter(med_info):
@@ -293,9 +292,6 @@ class MasterAI:
         self.lib_ai = LibraryAI()
 
     def ask(self, text, mode="normal", is_pharmacy=False):
-        # =========================================================
-        # НОВЫЙ БЛОК: Обработка команды обновления цены
-        # =========================================================
         text_low = text.lower()
         if text_low.startswith("цена "):
             parts = text_low.replace("цена ", "").split()
@@ -303,7 +299,6 @@ class MasterAI:
                 med_name = " ".join(parts[:-1])
                 try:
                     new_price = int(parts[-1])
-                    # Вызываем функцию обновления из brain_models
                     success, msg = brain_models.update_price(med_name, new_price)
                     if success:
                         brain_models.log_query_to_db(text, "price_update")
@@ -314,21 +309,17 @@ class MasterAI:
                     return "❌ Ошибка: цена должна быть числом (например: цена Ибупрофен 150).", None
             else:
                 return "❌ Неверный формат. Напишите: цена [Название] [Сумма]", None
-        # =========================================================
 
-        # 1. Проверяем базовые щиты (BaseAI)
         base_res, base_thoughts, base_source = self.base_ai.ask(text)
         if base_res: 
             brain_models.log_query_to_db(text, base_source)
             return base_res, base_thoughts
 
-        # 2. Проверяем базу знаний, реестр и калькулятор (LibraryAI)
         lib_res, lib_thoughts, lib_source = self.lib_ai.ask(text, mode=mode, is_pharmacy=is_pharmacy)
         if lib_res: 
             brain_models.log_query_to_db(text, lib_source)
             return lib_res, lib_thoughts
 
-        # 3. Генерация из обученных текстов
         length_type = "Короткий" if any(w in text.lower() for w in ["коротко", "кратко"]) else "Средний"
         words = [w for w in re.sub(r'[^\w\s]', '', text.lower()).split() if w not in ["расскажи", "коротко", "подробно", "про", "что", "ты", "знаешь", "мне"]]
         
@@ -344,7 +335,6 @@ class MasterAI:
                                 brain_models.log_query_to_db(text, "agents")
                                 return final_res, gen_thoughts
 
-        # 4. Если ничего не нашли — сохраняем в неизвестные
         try:
             conn = sqlite3.connect("agents_database.db")
             conn.execute("INSERT INTO unanswered_questions (question, timestamp) VALUES (?, ?)", (text, time.strftime("%Y-%m-%d %H:%M:%S")))

@@ -16,7 +16,7 @@ if "ai_brain" not in st.session_state or st.session_state.get("version") != "5.0
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Инициализация всех таблиц базы данных (чтобы не было ошибок при первом запуске)
+# Инициализация таблиц (на всякий случай, если их нет)
 def init_analytics_db():
     conn = sqlite3.connect("agents_database.db")
     c = conn.cursor()
@@ -34,76 +34,56 @@ with st.sidebar:
     st.title("🏢 Сибирский Элемент")
     st.caption("v5.0 Промышленный MedTech")
     
-    # ВЫБОР РЕЖИМА (Боевой / Разработка)
     app_mode = st.radio("Режим работы:", ["🏥 Боевой режим (Аптека)", "💻 Режим Разработки"])
     is_pharmacy_mode = app_mode.startswith("🏥")
     
     st.divider()
     
-    # АДМИНКА (Защита паролем)
     admin_pass = st.text_input("Пароль Архитектора:", type="password")
     if admin_pass == st.secrets.get("ADMIN_PASSWORD", "1234"):
-        st.success("👑 Доступ разрешён, Архитектор!")
+        st.success("👑 Доступ разрешён!")
         
-        # ЕДИНАЯ ПОЧТА АРХИТЕКТОРА И АНАЛИТИКА
-        with st.expander("📬 Почта Архитектора", expanded=False):
+        with st.expander("📬 Центр Управления", expanded=False):
             conn = sqlite3.connect("agents_database.db")
             c = conn.cursor()
             
-            # Аналитика точности (Accuracy)
-            c.execute("SELECT count(*) FROM feedback_logs WHERE rating = 1")
-            likes = c.fetchone()[0]
-            c.execute("SELECT count(*) FROM feedback_logs WHERE rating <= -1")
-            dislikes = c.fetchone()[0]
-            total = likes + dislikes
-            accuracy = (likes / total * 100) if total > 0 else 100.0
+            tab_metrics, tab_unk, tab_dis, tab_like = st.tabs(["📊 Аналитика", "❓ Неизвестные", "👎 Дизлайки", "👍 Лайки"])
             
-            col_m1, col_m2 = st.columns(2)
-            col_m1.metric("Точность (Accuracy)", f"{accuracy:.1f}%")
-            col_m2.metric("Всего оценок", f"{total}")
-            
-            tab_unk, tab_dis, tab_like = st.tabs(["❓ Неизвестные", "👎 Дизлайки/Жалобы", "👍 Лайки"])
-            
+            with tab_metrics:
+                c.execute("SELECT count(*) FROM feedback_logs WHERE rating = 1")
+                likes = c.fetchone()[0]
+                c.execute("SELECT count(*) FROM feedback_logs WHERE rating <= -1")
+                dislikes = c.fetchone()[0]
+                total_feedback = likes + dislikes
+                accuracy = (likes / total_feedback * 100) if total_feedback > 0 else 100.0
+                
+                c.execute("SELECT count(*) FROM logs")
+                total_queries = c.fetchone()[0]
+                c.execute("SELECT count(*) FROM logs WHERE source = 'unanswered'")
+                unanswered = c.fetchone()[0]
+                autonomy = ((total_queries - unanswered) / total_queries * 100) if total_queries > 0 else 0.0
+                
+                c.execute("SELECT count(*) FROM logs WHERE source = 'shield'")
+                shields = c.fetchone()[0]
+                
+                col_m1, col_m2, col_m3 = st.columns(3)
+                col_m1.metric("Точность", f"{accuracy:.1f}%")
+                col_m2.metric("Автономность", f"{autonomy:.1f}%")
+                col_m3.metric("Щиты", f"{shields}")
+                
             with tab_unk:
-                c.execute("SELECT question FROM unanswered_questions ORDER BY id DESC LIMIT 10")
-                unknowns = c.fetchall()
-                if not unknowns:
-                    st.caption("Неизвестных вопросов пока нет.")
-                for unk in unknowns:
-                    st.info(f"Вопрос: {unk[0]}")
-                if st.button("Очистить неизвестные", key="clear_unk"): 
-                    c.execute("DELETE FROM unanswered_questions")
-                    conn.commit()
-                    st.rerun()
+                c.execute("SELECT question FROM unanswered_questions ORDER BY id DESC LIMIT 5")
+                for unk in c.fetchall(): st.info(f"Вопрос: {unk[0]}")
                     
             with tab_dis:
-                c.execute("SELECT query, response, rating FROM feedback_logs WHERE rating <= -1 ORDER BY id DESC LIMIT 10")
-                bads = c.fetchall()
-                if not bads:
-                    st.caption("Жалоб и дизлайков пока нет.")
-                for d in bads:
-                    tag = "🚩 ЖАЛОБА" if d[2] == -2 else "👎 Дизлайк"
-                    st.warning(f"**{tag}**\n\n**Вопрос:** {d[0]}\n\n**Ответ:** {d[1][:80]}...")
-                if st.button("Очистить дизлайки", key="clear_dis"):
-                    c.execute("DELETE FROM feedback_logs WHERE rating <= -1")
-                    conn.commit()
-                    st.rerun()
+                c.execute("SELECT query, response FROM feedback_logs WHERE rating <= -1 ORDER BY id DESC LIMIT 5")
+                for d in c.fetchall(): st.warning(f"Вопрос: {d[0]}\nОтвет: {d[1][:50]}...")
                     
             with tab_like:
-                c.execute("SELECT query, response FROM feedback_logs WHERE rating = 1 ORDER BY id DESC LIMIT 10")
-                goods = c.fetchall()
-                if not goods:
-                    st.caption("Лайков пока нет.")
-                for l in goods:
-                    st.success(f"**Вопрос:** {l[0]}\n\n**Ответ:** {l[1][:80]}...")
-                if st.button("Очистить лайки", key="clear_like"):
-                    c.execute("DELETE FROM feedback_logs WHERE rating = 1")
-                    conn.commit()
-                    st.rerun()
-                    
+                c.execute("SELECT query, response FROM feedback_logs WHERE rating = 1 ORDER BY id DESC LIMIT 5")
+                for l in c.fetchall(): st.success(f"Вопрос: {l[0]}\nОтвет: {l[1][:50]}...")
             conn.close()
 
-        # ОБУЧЕНИЕ (Текст + PDF/TXT)
         with st.expander("⚙️ Обучение (Архитектор)", expanded=False):
             agent_names = [a.name for a in brain_models.ALL_AGENTS]
             selected_agent = st.selectbox("Отдел:", agent_names)
@@ -124,16 +104,13 @@ with st.sidebar:
                         pdf_reader = PyPDF2.PdfReader(uploaded_file)
                         for page in pdf_reader.pages:
                             extracted = page.extract_text()
-                            if extracted:
-                                file_text += extracted + "\n"
+                            if extracted: file_text += extracted + "\n"
                     else:
                         file_text = uploaded_file.read().decode("utf-8", errors="ignore")
                     
                     if file_text.strip():
                         st.success(agent.read_book(file_text))
                         st.rerun()
-                    else:
-                        st.warning("Не удалось извлечь текст из файла.")
 
     elif admin_pass != "":
         st.error("⛔ Неверный пароль!")
@@ -146,6 +123,7 @@ for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"], avatar=msg.get("avatar")):
         content = msg["content"]
         
+        # Отрисовка ответов ИИ и кнопок оценки
         if msg["role"] == "assistant" and "[AGENT_ID:" in content:
             parts = content.split("\n\n[AGENT_ID:")
             text_part = parts[0]
@@ -156,7 +134,7 @@ for i, msg in enumerate(st.session_state.messages):
             
             st.markdown(text_part)
             
-            # Кнопки оценки (Лайк / Дизлайк / Жалоба) с записью в SQLite
+            # ВОТ ОНИ, НАШИ КНОПКИ!
             col1, col2, col3, _ = st.columns([1, 1, 1, 7])
             with col1:
                 if st.button("👍", key=f"like_{i}"):
@@ -166,7 +144,7 @@ for i, msg in enumerate(st.session_state.messages):
                                  (prev_q, text_part, 1, time.strftime("%Y-%m-%d %H:%M:%S")))
                     conn.commit()
                     conn.close()
-                    st.toast("👍 Лайк сохранён в Почту Архитектора!")
+                    st.toast("👍 Лайк сохранён!")
             with col2:
                 if st.button("👎", key=f"dislike_{i}"):
                     prev_q = st.session_state.messages[i-1]["content"] if i > 0 else ""
@@ -175,7 +153,7 @@ for i, msg in enumerate(st.session_state.messages):
                                  (prev_q, text_part, -1, time.strftime("%Y-%m-%d %H:%M:%S")))
                     conn.commit()
                     conn.close()
-                    st.toast("👎 Дизлайк сохранён на переделку!")
+                    st.toast("👎 Дизлайк сохранён!")
             with col3:
                 if st.button("🚩", key=f"error_{i}"): 
                     prev_q = st.session_state.messages[i-1]["content"] if i > 0 else ""
@@ -199,7 +177,6 @@ if prompt := st.chat_input("Введите запрос..."):
     
     with st.chat_message("assistant", avatar="🤖"):
         with st.spinner("Думаю..."):
-            # Безопасный вызов: сработает и с новым, и со старым brain_core.py
             try:
                 response, thoughts = st.session_state.ai_brain.ask(prompt, mode=current_mode, is_pharmacy=is_pharmacy_mode)
             except TypeError:
@@ -213,3 +190,5 @@ if prompt := st.chat_input("Введите запрос..."):
             
             st.markdown(display_response)
             
+    st.session_state.messages.append({"role": "assistant", "content": response, "avatar": "🤖", "thoughts": thoughts})
+    st.rerun()

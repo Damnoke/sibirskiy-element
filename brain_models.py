@@ -238,3 +238,25 @@ def save_agents(agents_list=None):
     conn.close()
 
 ALL_AGENTS = load_agents()
+
+def update_price(med_name, new_price):
+    """Обновляет цену препарата в базе данных"""
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    
+    # Ищем препарат по названию (нечеткий поиск)
+    all_names = list(MEDICINES_REGISTRY.keys())
+    matches = difflib.get_close_matches(med_name.lower(), all_names, n=1, cutoff=0.7)
+    
+    if matches:
+        found_key = matches[0]
+        c.execute("UPDATE medicines SET price = ? WHERE name = ?", (new_price, MEDICINES_REGISTRY[found_key]['name']))
+        conn.commit()
+        conn.close()
+        # Обновляем локальный кэш
+        MEDICINES_REGISTRY[found_key]['price'] = new_price
+        return True, f"✅ Цена на **{MEDICINES_REGISTRY[found_key]['name']}** обновлена: {new_price} руб."
+    
+    conn.close()
+    return False, f"❌ Препарат «{med_name}» не найден в базе."

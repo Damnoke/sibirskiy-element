@@ -152,7 +152,7 @@ def search_medicine_registry(query):
                 match_type = f"Исправлена опечатка («{w}» → «{found_key}»)"
                 break
 
-    if found_key:
+        if found_key:
         med_info = brain_models.MEDICINES_REGISTRY[found_key]
         status = "🔴 Рецептурный" if med_info["is_prescription"] else "🟢 Безрецептурный"
         
@@ -166,27 +166,29 @@ def search_medicine_registry(query):
         
         crypto_status = "✅ Крипто-паспорт: Целостность подтверждена (SHA-256)."
         triumvirate_text, triumvirate_thoughts = triumvirate_check(med_info, clean_query)
-        
         price_info = find_cheapest_analog(med_info.get("active_ingredient", ""), med_info.get("price", 500))
 
-        card = f"""📋 **Найдено в Реестре: {med_info['name']}** (МНН: {med_info.get('active_ingredient', 'Не указано')})
+        # ФУНКЦИЯ ОЧИСТКИ ДЛЯ ТАБЛИЦЫ (чтобы не было разрывов)
+        def clean_val(val):
+            return str(val).replace("\n", " ").replace("|", "/") if val else ""
+
+        card = f"""📋 **Найдено в Реестре: {clean_val(med_info['name'])}** (МНН: {clean_val(med_info.get('active_ingredient', 'Не указано'))})
 
 | Параметр | Значение |
 | :--- | :--- |
 | 🔖 **Статус** | {status} |
-| 💰 **Цена** | ~{med_info.get('price', 500)} руб. |
-| 💊 **Формы** | {med_info['forms']} |
-| 🔄 **Аналоги** | {med_info['analogs']} |
-| ⚖️ **Дозировка** | {med_info['dosage']} |
-| 🤒 **Показания** | {med_info['indications']} |
-| 🚫 **Несовместимо** | {med_info['incompatible']} |
-| 📦 **Упаковки** | {med_info.get('pack_sizes', '10, 20')} |
+| 💰 **Цена** | ~{clean_val(med_info.get('price', 500))} руб. |
+| 💊 **Формы** | {clean_val(med_info['forms'])} |
+| 🔄 **Аналоги** | {clean_val(med_info['analogs'])} |
+| ⚖️ **Дозировка** | {clean_val(med_info['dosage'])} |
+| 🤒 **Показания** | {clean_val(med_info['indications'])} |
+| 🚫 **Несовместимо** | {clean_val(med_info['incompatible'])} |
+| 📦 **Упаковки** | {clean_val(med_info.get('pack_sizes', '10, 20'))} |
 
 *{crypto_status}*{twin_warning}{price_info}{triumvirate_text}"""
         
         thoughts = f"🧠 **Ход мыслей (Поиск):** {match_type}.\n{triumvirate_thoughts}"
         return card, thoughts, "registry"
-
     return None, None, None
 
 def generate_silent_prompter(med_info):

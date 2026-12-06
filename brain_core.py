@@ -291,18 +291,68 @@ class MasterAI:
         self.lib_ai = LibraryAI()
 
     def ask(self, text, mode="normal", is_pharmacy=False):
+        # =========================================================
+        # НОВЫЙ БЛОК: Обработка команды обновления цены
+        # =========================================================
+        text_low = text.lower()
+        if text_low.startswith("цена "):
+            parts = text_low.replace("цена ", "").split()
+            if len(parts) >= 2:
+                med_name = " ".join(parts[:-1])
+                try:
+                    new_price = int(parts[-1])
+                    # Вызываем функцию обновления из brain_models
+                    success, msg = brain_models.update_price(med_name, new_price)
+                    if success:
+                        brain_models.log_query_to_db(text, "price_update")
+                        return msg, "🧠 **Ход мыслей:** Распознал команду обновления цены."
+                    else:
+                        return msg, None
+                except ValueError:
+                    return "❌ Ошибка: цена должна быть числом (например: цена Ибупрофен 150).", None
+            else:
+                return "❌ Неверный формат. Напишите: цена [Название] [Сумма]", None
+        # =========================================================
+
+        # 1. Проверяем базовые щиты (BaseAI)
         base_res, base_thoughts, base_source = self.base_ai.ask(text)
         if base_res: 
             brain_models.log_query_to_db(text, base_source)
             return base_res, base_thoughts
 
+        # 2. Проверяем базу знаний, реестр и калькулятор (LibraryAI)
         lib_res, lib_thoughts, lib_source = self.lib_ai.ask(text, mode=mode, is_pharmacy=is_pharmacy)
         if lib_res: 
             brain_models.log_query_to_db(text, lib_source)
             return lib_res, lib_thoughts
 
+        # 3. Генерация из обученных текстов
         length_type = "Короткий" if any(w in text.lower() for w in ["коротко", "кратко"]) else "Средний"
         words = [w for w in re.sub(r'[^\w\s]', '', text.lower()).split() if w not in ["расскажи", "коротко", "подробно", "про", "что", "ты", "знаешь", "мне"]]
+        
+        for agent in brain_models.ALL_AGENTS:
+            for w in words:
+                if len(w) > 3:
+                    root = w[:4]
+                    for vocab_word in agent.vocabulary:
+                        if root in vocab_word:
+                            gen_text, gen_thoughts = agent.generate_text(vocab_word, length_type=length_type)
+                            if gen_text:
+                                final_res = f"📚 **[БАЗА ЗНАНИЙ ({agent.name})]:**\n{gen_text}\n\n[AGENT_ID:{agent.name}]"
+                                brain_models.log_query_to_db(text, "agents")
+                                return final_res, gen_thoughts
+
+        # 4. Если ничего не нашли — сохраняем в неизвестные
+        try:
+            conn = sqlite3.connect("agents_database.db")
+            conn.execute("INSERT INTO unanswered_questions (question, timestamp) VALUES (?, ?)", (text, time.strftime("%Y-%m-%d %H:%M:%S")))
+            conn.commit()
+            conn.close()
+        except Exception: pass
+
+        final_res = "📝 **[ЗАПИСАНО В ОБУЧЕНИЕ]:** Вопрос сохранён в Почту Архитектора.\n\n[AGENT_ID:Цербер]"
+        brain_models.log_query_to_db(text, "unanswered")
+        return final_res, "🧠 **Ход мыслей:** Сохранил вопрос в очередь обучения."
         
         for agent in brain_models.ALL_AGENTS:
             for w in words:

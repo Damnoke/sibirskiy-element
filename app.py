@@ -5,6 +5,8 @@ importlib.reload(brain_models)
 import PyPDF2
 import sqlite3
 import time
+import os
+import csv
 from brain_core import MasterAI
 
 st.set_page_config(page_title="Сибирский Элемент v5.0", page_icon="💊", layout="wide")
@@ -16,7 +18,7 @@ if "ai_brain" not in st.session_state or st.session_state.get("version") != "5.0
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Инициализация таблиц (на всякий случай, если их нет)
+# Инициализация таблиц
 def init_analytics_db():
     conn = sqlite3.connect("agents_database.db")
     c = conn.cursor()
@@ -86,18 +88,8 @@ with st.sidebar:
                 for l in c.fetchall(): st.success(f"Вопрос: {l[0]}\nОтвет: {l[1][:50]}...")
             conn.close()
 
+        # 👇 ИСПРАВЛЕННЫЙ И ЕДИНСТВЕННЫЙ БЛОК ОБУЧЕНИЯ И ОЧИСТКИ 👇
         with st.expander("⚙️ Обучение (Архитектор)", expanded=False):
-            agent_names = [a.name for a in brain_models.ALL_AGENTS]
-            selected_agent = st.selectbox("Отдел:", agent_names)
-            agent = next(a for a in brain_models.ALL_AGENTS if a.name == selected_agent)
-            
-            text_input = st.text_area("Текст:", height=100)
-            if st.button("Обучить текст"):
-                if text_input.strip():
-                    st.success(agent.read_book(text_input))
-                    st.rerun()
-
-                    with st.expander("⚙️ Обучение (Архитектор)", expanded=False):
             agent_names = [a.name for a in brain_models.ALL_AGENTS]
             selected_agent = st.selectbox("Отдел:", agent_names)
             agent = next(a for a in brain_models.ALL_AGENTS if a.name == selected_agent)
@@ -112,15 +104,24 @@ with st.sidebar:
             uploaded_file = st.file_uploader("Загрузите PDF/TXT", type=["pdf", "txt"])
             if uploaded_file is not None:
                 if st.button("Обучить из файла"):
-                    # ... (тут твой старый код для PDF) ...
-                    pass
+                    file_text = ""
+                    if uploaded_file.name.endswith(".pdf"):
+                        pdf_reader = PyPDF2.PdfReader(uploaded_file)
+                        for page in pdf_reader.pages:
+                            extracted = page.extract_text()
+                            if extracted: file_text += extracted + "\n"
+                    else:
+                        file_text = uploaded_file.read().decode("utf-8", errors="ignore")
+                    
+                    if file_text.strip():
+                        st.success(agent.read_book(file_text))
+                        st.rerun()
 
-            # 👇 ВОТ НАШ НОВЫЙ БЛОК ОЧИСТКИ 👇
+            st.markdown("---")
             st.markdown("### 🧹 Обслуживание Базы Данных")
-            st.warning("Внимание! Эта кнопка удалит дубликаты лекарств и допишет противопоказания (например, Беременность для Аспирина).")
+            st.warning("Удаляет дубликаты и дописывает противопоказания (например, Беременность для Аспирина).")
             
-            if st.button("🧹 Очистить и обновить medicines.csv", type="primary"):
-                import csv
+            if st.button("🧹 Очистить medicines.csv", type="primary"):
                 try:
                     input_file = 'medicines.csv'
                     output_file = 'medicines_clean.csv'
@@ -152,35 +153,15 @@ with st.sidebar:
                         writer = csv.writer(f)
                         writer.writerows(clean_rows)
                         
-                    import os
                     os.replace(output_file, input_file) # Заменяем старый файл новым
                     
-                    # Перезагружаем базу в память
-                    import importlib
-                    importlib.reload(brain_models)
+                    importlib.reload(brain_models) # Перезагружаем базу
                     
                     st.success(f"✅ База очищена! Осталось препаратов: {len(clean_rows)-1}. Перезагрузите страницу (F5).")
-                    time.sleep(1)
+                    time.sleep(1.5)
                     st.rerun()
                 except Exception as e:
                     st.error(f"Ошибка при очистке: {e}")
-            
-            st.markdown("---")
-            uploaded_file = st.file_uploader("Загрузите PDF/TXT", type=["pdf", "txt"])
-            if uploaded_file is not None:
-                if st.button("Обучить из файла"):
-                    file_text = ""
-                    if uploaded_file.name.endswith(".pdf"):
-                        pdf_reader = PyPDF2.PdfReader(uploaded_file)
-                        for page in pdf_reader.pages:
-                            extracted = page.extract_text()
-                            if extracted: file_text += extracted + "\n"
-                    else:
-                        file_text = uploaded_file.read().decode("utf-8", errors="ignore")
-                    
-                    if file_text.strip():
-                        st.success(agent.read_book(file_text))
-                        st.rerun()
 
     elif admin_pass != "":
         st.error("⛔ Неверный пароль!")
@@ -203,7 +184,6 @@ for i, msg in enumerate(st.session_state.messages):
             
             st.markdown(text_part)
             
-            # КНОПКИ ОЦЕНКИ (с добавленным st.rerun())
             col1, col2, col3, _ = st.columns([1, 1, 1, 7])
             with col1:
                 if st.button("👍", key=f"like_{i}"):

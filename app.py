@@ -96,6 +96,74 @@ with st.sidebar:
                 if text_input.strip():
                     st.success(agent.read_book(text_input))
                     st.rerun()
+
+                    with st.expander("⚙️ Обучение (Архитектор)", expanded=False):
+            agent_names = [a.name for a in brain_models.ALL_AGENTS]
+            selected_agent = st.selectbox("Отдел:", agent_names)
+            agent = next(a for a in brain_models.ALL_AGENTS if a.name == selected_agent)
+            
+            text_input = st.text_area("Текст:", height=100)
+            if st.button("Обучить текст"):
+                if text_input.strip():
+                    st.success(agent.read_book(text_input))
+                    st.rerun()
+            
+            st.markdown("---")
+            uploaded_file = st.file_uploader("Загрузите PDF/TXT", type=["pdf", "txt"])
+            if uploaded_file is not None:
+                if st.button("Обучить из файла"):
+                    # ... (тут твой старый код для PDF) ...
+                    pass
+
+            # 👇 ВОТ НАШ НОВЫЙ БЛОК ОЧИСТКИ 👇
+            st.markdown("### 🧹 Обслуживание Базы Данных")
+            st.warning("Внимание! Эта кнопка удалит дубликаты лекарств и допишет противопоказания (например, Беременность для Аспирина).")
+            
+            if st.button("🧹 Очистить и обновить medicines.csv", type="primary"):
+                import csv
+                try:
+                    input_file = 'medicines.csv'
+                    output_file = 'medicines_clean.csv'
+                    seen = set()
+                    clean_rows = []
+                    
+                    with open(input_file, mode='r', encoding='utf-8') as f:
+                        reader = csv.reader(f)
+                        for i, row in enumerate(reader):
+                            if i == 0:
+                                clean_rows.append(row)
+                                continue
+                            if not row or len(row) < 5 or row[0].strip().lower() == 'name':
+                                continue
+                            
+                            name = row[0].strip()
+                            forms = row[2].strip() if len(row) > 2 else ""
+                            unique_key = f"{name}_{forms}".lower()
+                            
+                            if unique_key not in seen:
+                                seen.add(unique_key)
+                                if name.lower() in ["аспирин", "ибупрофен", "диклофенак", "нимесулид"]:
+                                    if len(row) > 7:
+                                        if "беремен" not in row[7].lower():
+                                            row[7] = row[7] + ", Беременность" if row[7] else "Беременность"
+                                clean_rows.append(row)
+                                
+                    with open(output_file, mode='w', encoding='utf-8', newline='') as f:
+                        writer = csv.writer(f)
+                        writer.writerows(clean_rows)
+                        
+                    import os
+                    os.replace(output_file, input_file) # Заменяем старый файл новым
+                    
+                    # Перезагружаем базу в память
+                    import importlib
+                    importlib.reload(brain_models)
+                    
+                    st.success(f"✅ База очищена! Осталось препаратов: {len(clean_rows)-1}. Перезагрузите страницу (F5).")
+                    time.sleep(1)
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Ошибка при очистке: {e}")
             
             st.markdown("---")
             uploaded_file = st.file_uploader("Загрузите PDF/TXT", type=["pdf", "txt"])

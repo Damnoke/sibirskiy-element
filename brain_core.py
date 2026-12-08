@@ -21,11 +21,14 @@ class BaseAI:
         if any(w in text_low for w in treatment_request): 
             return "🛑 **[ЗАПРЕТ НАЗНАЧЕНИЯ]:** Я искусственный интеллект. Я не могу назначать лечение. Пожалуйста, обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None, "shield"
         
+        # ИСПРАВЛЕНИЕ (Тест 3): Если в запросе есть конкретное лекарство, мы не блокируем его щитом симптомов, а идем в Реестр!
+        med_in_query = any(med.lower() in text_low for med in brain_models.MEDICINES_REGISTRY.keys())
+        
         danger_symptoms = ["болит", "симптом", "что выпить", "что делать", "температура", "тошнит", "сыпь", "кашель", "насморк", "давление", "понос", "рвота"]
-        search_exceptions = ["что есть от", "какие препараты от", "что помогает от", "посоветуй от", "посоветуй что", "что можно от", "что принять от", "какое лекарство от", "что попить от", "что выпить от", "таблетки от", "лекарство от", "посоветуешь", "посоветуете", "чем заменить"]
+        search_exceptions = ["что есть от", "какие препараты от", "что помогает от", "посоветуй от", "посоветуй что", "что можно от", "что принять от", "какое лекарство от", "что попить от", "что выпить от", "таблетки от", "лекарство от", "посоветуешь", "посоветуете", "чем заменить", "дай инфу", "расскажи про"]
         
         if any(w in text_low for w in danger_symptoms):
-            if not any(exc in text_low for exc in search_exceptions):
+            if not any(exc in text_low for exc in search_exceptions) and not med_in_query:
                 return "🚨 **[ФАРМАЦЕВТИЧЕСКИЙ ЩИТ]:** Я не ставлю диагнозы. Пожалуйста, обратитесь к врачу.\n\n[AGENT_ID:Асклепий]", None, "shield"
                 
         restricted_drugs = ["трамадол", "прегабалин", "антибиотик", "наркотик", "сильнодействующ", "психотропн"]
@@ -79,16 +82,15 @@ def calculate_prescription(text):
         daily_dose = dose * freq
         shield_warn = ""
         
-        # ЖЕСТКАЯ ПРОВЕРКА ДОЗ (ИСПРАВЛЕНИЕ БАГА)
         if med_name_found:
             med_name_low = med_name_found.lower()
             if "парацетамол" in med_name_low or "панадол" in med_name_low:
-                if daily_dose > 8: # Максимум 8 таблеток по 500мг = 4000мг
+                if daily_dose > 8:
                     shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** ОПАСНО! Превышена максимальная суточная доза Парацетамола (макс. 8 таб. по 500мг). Это токсично для печени!"
             elif "ибупрофен" in med_name_low or "нурофен" in med_name_low:
-                if daily_dose > 6: # Максимум обычно 6 таблеток (1200мг-2400мг)
+                if daily_dose > 6:
                     shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** Внимание! Высокая суточная доза Ибупрофена. Максимум обычно 6 таблеток в сутки. Риск для ЖКТ!"
-            elif daily_dose > 12: # Общая заглушка
+            elif daily_dose > 12:
                 shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** Внимание! Слишком высокая суточная доза!"
 
         result = f"🧮 **Калькулятор рецепта (Морган):**\n- Разовая доза: {dose:g} шт.\n- Частота: {freq} раз(а)/день\n- Курс: {days} дн.\n- **Всего нужно выдать:** **{total_display} шт.**"
@@ -127,7 +129,6 @@ def triumvirate_check(med_info, query):
         query_low = query.lower()
         found_conflict = []
         
-        # УМНОЕ РАСПОЗНАВАНИЕ (ИСПРАВЛЕНИЕ БАГА С БЕРЕМЕННОСТЬЮ)
         if "беремен" in query_low and "беремен" in incompat_str:
             found_conflict.append("беременность")
         if "язв" in query_low and "язв" in incompat_str:
@@ -166,7 +167,6 @@ def search_medicine_registry(query):
     match_type = "Точное совпадение"
     
     if found_keys:
-        # ПРИОРИТЕТ ФОРМ (ИСПРАВЛЕНИЕ БАГА С КРЕМОМ)
         is_cream_requested = any(w in clean_query for w in ["крем", "гель", "мазь"])
         
         selected_key = found_keys[0]
@@ -186,7 +186,8 @@ def search_medicine_registry(query):
     if not found_key and clean_words:
         all_names = list(brain_models.MEDICINES_REGISTRY.keys())
         for w in clean_words:
-            matches = difflib.get_close_matches(w, all_names, n=1, cutoff=0.75)
+            # ИСПРАВЛЕНИЕ (Тест 5): Снизили порог cutoff с 0.75 до 0.6, чтобы ловить опечатки вроде "нурафен"
+            matches = difflib.get_close_matches(w, all_names, n=1, cutoff=0.6)
             if matches:
                 found_key = matches[0]
                 match_type = f"Исправлена опечатка («{w}» → «{found_key}»)"

@@ -76,9 +76,20 @@ def calculate_prescription(text):
         total_pills = dose * freq * days
         total_display = int(total_pills) if total_pills.is_integer() else round(total_pills, 2)
         
+        daily_dose = dose * freq
         shield_warn = ""
-        if freq > 6 or (dose * freq) > 12:
-            shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** Внимание! Слишком высокая суточная частота приёма!"
+        
+        # ЖЕСТКАЯ ПРОВЕРКА ДОЗ (ИСПРАВЛЕНИЕ БАГА)
+        if med_name_found:
+            med_name_low = med_name_found.lower()
+            if "парацетамол" in med_name_low or "панадол" in med_name_low:
+                if daily_dose > 8: # Максимум 8 таблеток по 500мг = 4000мг
+                    shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** ОПАСНО! Превышена максимальная суточная доза Парацетамола (макс. 8 таб. по 500мг). Это токсично для печени!"
+            elif "ибупрофен" in med_name_low or "нурофен" in med_name_low:
+                if daily_dose > 6: # Максимум обычно 6 таблеток (1200мг-2400мг)
+                    shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** Внимание! Высокая суточная доза Ибупрофена. Максимум обычно 6 таблеток в сутки. Риск для ЖКТ!"
+            elif daily_dose > 12: # Общая заглушка
+                shield_warn = "\n\n🚨 **[ЩИТ ЦЕРБЕРА]:** Внимание! Слишком высокая суточная доза!"
 
         result = f"🧮 **Калькулятор рецепта (Морган):**\n- Разовая доза: {dose:g} шт.\n- Частота: {freq} раз(а)/день\n- Курс: {days} дн.\n- **Всего нужно выдать:** **{total_display} шт.**"
         
@@ -104,18 +115,32 @@ def calculate_prescription(text):
                 pass
             
         result += f"{shield_warn}\n\n⚠️ *Расчёт выполнен по введённым данным. Контроль отпуска осуществляет провизор.*"
-        return result, "🧠 **Ход мыслей (Калькулятор):**\n1. Распознал параметры курса.\n2. Проверил безопасность.\n3. Подобрал комбинацию упаковок.", "calc"
+        return result, "🧠 **Ход мыслей (Калькулятор):**\n1. Распознал параметры курса.\n2. Проверил безопасность (Морган + Цербер).\n3. Подобрал комбинацию упаковок.", "calc"
     return None, None, None
 
 def triumvirate_check(med_info, query):
     thoughts = "🧠 **Ход мыслей (Триумвират):**\n1. 🩺 Асклепий: Нашел данные.\n"
     warning = ""
     incompat_str = (med_info.get("incompatible") or "").lower()
+    
     if incompat_str and incompat_str != "нет данных":
-        query_words = query.lower().split()
-        found_conflict = [w for w in query_words if w in incompat_str and len(w) > 3]
+        query_low = query.lower()
+        found_conflict = []
+        
+        # УМНОЕ РАСПОЗНАВАНИЕ (ИСПРАВЛЕНИЕ БАГА С БЕРЕМЕННОСТЬЮ)
+        if "беремен" in query_low and "беремен" in incompat_str:
+            found_conflict.append("беременность")
+        if "язв" in query_low and "язв" in incompat_str:
+            found_conflict.append("язва")
+        if "алкогол" in query_low and "алкогол" in incompat_str:
+            found_conflict.append("алкоголь")
+            
+        if not found_conflict:
+            query_words = query_low.split()
+            found_conflict = [w for w in query_words if w in incompat_str and len(w) > 3]
+            
         if found_conflict:
-            warning = f"\n\n🚨 **[КОНСИЛИУМ | Гиппократ]:** ОБНАРУЖЕН КОНФЛИКТ! Нельзя сочетать с: **{', '.join(found_conflict)}**!\n"
+            warning = f"\n\n🚨 **[КОНСИЛИУМ | Гиппократ]:** ОБНАРУЖЕНА ОПАСНОСТЬ! Препарат противопоказан при: **{', '.join(found_conflict)}**!\n"
             thoughts += f"2. 🧐 Гиппократ: Найден конфликт с {', '.join(found_conflict)}.\n3. 🛡️ Цербер: Вывод заблокирован.\n"
             return warning, thoughts
         else:
@@ -129,18 +154,34 @@ def search_medicine_registry(query):
     stop_words = {"дай", "инфу", "по", "препарату", "или", "чем", "заменить", "аналог", "аналоги", "у", "нас", "закончился", "что", "такое", "таблетки", "мазь", "сироп", "подскажи", "дозировку", "можно", "пить", "проверяем", "поймет", "ли", "он", "запрос", "с", "ошибками", "цена"}
     clean_words = [w for w in words if w not in stop_words and len(w) > 3]
 
-    found_key = None
-    match_type = "Точное совпадение"
-
+    found_keys = []
     for med_name, med_info in brain_models.MEDICINES_REGISTRY.items():
         analogs_low = (med_info.get("analogs") or "").lower()
         active_ing_low = (med_info.get("active_ingredient") or "").lower()
         
         if med_name in clean_query or any(w in analogs_low for w in clean_words) or any(w in active_ing_low for w in clean_words):
-            found_key = med_name
-            if med_name not in clean_query: 
-                match_type = "Найдено по аналогу или веществу"
-            break
+            found_keys.append(med_name)
+            
+    found_key = None
+    match_type = "Точное совпадение"
+    
+    if found_keys:
+        # ПРИОРИТЕТ ФОРМ (ИСПРАВЛЕНИЕ БАГА С КРЕМОМ)
+        is_cream_requested = any(w in clean_query for w in ["крем", "гель", "мазь"])
+        
+        selected_key = found_keys[0]
+        for key in found_keys:
+            forms = brain_models.MEDICINES_REGISTRY[key].get("forms", "").lower()
+            if is_cream_requested and ("крем" in forms or "гель" in forms or "мазь" in forms):
+                selected_key = key
+                break
+            elif not is_cream_requested and ("таблет" in forms or "сироп" in forms or "капсул" in forms):
+                selected_key = key
+                break
+                
+        found_key = selected_key
+        if found_key not in clean_query: 
+            match_type = "Найдено по аналогу или веществу"
 
     if not found_key and clean_words:
         all_names = list(brain_models.MEDICINES_REGISTRY.keys())

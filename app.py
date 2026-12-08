@@ -24,6 +24,8 @@ def init_analytics_db():
                  (id INTEGER PRIMARY KEY AUTOINCREMENT, query TEXT, response TEXT, rating INTEGER, timestamp TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS unanswered_questions 
                  (id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT, timestamp TEXT)''')
+    c.execute('''CREATE TABLE IF NOT EXISTS logs 
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT, query TEXT, source TEXT, timestamp TEXT)''')
     conn.commit()
     conn.close()
 
@@ -123,7 +125,6 @@ for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"], avatar=msg.get("avatar")):
         content = msg["content"]
         
-        # Отрисовка ответов ИИ и кнопок оценки
         if msg["role"] == "assistant" and "[AGENT_ID:" in content:
             parts = content.split("\n\n[AGENT_ID:")
             text_part = parts[0]
@@ -134,7 +135,7 @@ for i, msg in enumerate(st.session_state.messages):
             
             st.markdown(text_part)
             
-            # ВОТ ОНИ, НАШИ КНОПКИ!
+            # КНОПКИ ОЦЕНКИ (с добавленным st.rerun())
             col1, col2, col3, _ = st.columns([1, 1, 1, 7])
             with col1:
                 if st.button("👍", key=f"like_{i}"):
@@ -145,6 +146,8 @@ for i, msg in enumerate(st.session_state.messages):
                     conn.commit()
                     conn.close()
                     st.toast("👍 Лайк сохранён!")
+                    time.sleep(0.5)
+                    st.rerun()
             with col2:
                 if st.button("👎", key=f"dislike_{i}"):
                     prev_q = st.session_state.messages[i-1]["content"] if i > 0 else ""
@@ -154,6 +157,8 @@ for i, msg in enumerate(st.session_state.messages):
                     conn.commit()
                     conn.close()
                     st.toast("👎 Дизлайк сохранён!")
+                    time.sleep(0.5)
+                    st.rerun()
             with col3:
                 if st.button("🚩", key=f"error_{i}"): 
                     prev_q = st.session_state.messages[i-1]["content"] if i > 0 else ""
@@ -163,6 +168,8 @@ for i, msg in enumerate(st.session_state.messages):
                     conn.commit()
                     conn.close()
                     st.toast("🚩 Жалоба отправлена Архитектору!")
+                    time.sleep(0.5)
+                    st.rerun()
         else:
             st.markdown(content)
 
